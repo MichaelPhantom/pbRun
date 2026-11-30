@@ -506,6 +506,7 @@ pbRun/
 - [API 参考](docs/api-reference.md) - 完整的 API 接口文档
 - [VDOT 计算说明](docs/vdot-calculation.md) - 跑力计算公式和原理
 - [MCP Server 说明](mcp-server/README.md) - AI 客户端接入的 MCP 服务 (21 个 tools)
+- [Garmin Coach 计划 skill](docs/garmin-coach-skill.md) - 读取 Garmin 自适应计划 + P1 处方合并
 - [常见问题](docs/faq.md) - 常见问题解答
 
 ## 贡献

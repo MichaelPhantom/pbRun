@@ -27,7 +27,7 @@
     "build:mcp": "tsc -p mcp-server/tsconfig.json",
     "test": "jest",
     "test:unit": "jest tests/unit",
-    "test:python": "python3 -m pytest tests/python -q",
+    "test:python": "python3 -m pytest tests/python .opencode/skills/garmin-coach/tests -q",
     "test:coverage": "jest --coverage",
     "test:watch": "jest --watch",
     "test:e2e": "playwright test",

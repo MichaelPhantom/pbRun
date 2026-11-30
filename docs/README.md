@@ -41,6 +41,7 @@
 | [训练洞察与 AI 教练](insight.md) | 动态洞察指标体系 + AI 教练体系 (活动级/全局) |
 | [VDOT 计算说明](vdot-calculation.md) | VDOT 跑力计算公式和训练建议 |
 | [MCP Server 设计](mcp-design.md) | AI 客户端接入 (21 个 tools, 已实施) |
+| [Garmin Coach 计划 skill](garmin-coach-skill.md) | 读取 Garmin 自适应计划 + P1 处方合并 (`.opencode/skills/garmin-coach`) |
 | [测试方案](testing-strategy.md) | Jest + Playwright 测试架构 |
 | [Strava 集成设计](strava-integration-design.md) | Strava 数据源集成方案 |
 
