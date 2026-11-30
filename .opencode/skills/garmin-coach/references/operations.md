@@ -162,7 +162,7 @@ cd /home/ubuntu/project/pbRun
 python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 33 passed
 ```
 
-同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 60 例）。
+同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 63 例）。
 
 覆盖：
 
