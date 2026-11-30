@@ -1,0 +1,196 @@
+import datetime as dt
+import json
+
+from conftest import FIXTURES
+from garmin_coach.db import summarize_wellness
+from garmin_coach.model import normalize_plan
+from garmin_coach.rules import (
+    Guardrails,
+    build_prescription,
+    detect_conflicts,
+    recovery_status,
+)
+
+TODAY = dt.date(2026, 12, 1)
+PB = {"duration_sec": 6189, "time_label": "1:43:09", "date": "2026-11-01"}
+
+
+def load_plan():
+    raw = json.loads((FIXTURES / "plan_fbt.json").read_text(encoding="utf-8"))
+    events = json.loads((FIXTURES / "events_plan.json").read_text(encoding="utf-8"))
+    details = {}
+    for name in ("workout_base.json", "workout_sprint.json", "workout_strength.json"):
+        payload = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+        details[payload["workoutUuid"]] = payload
+    return normalize_plan(raw, events, details, fetched_at="2026-12-01T06:00:00")
+
+
+def wellness_row(date, rhr, sleep_hours, bb, hrv="BALANCED"):
+    return {
+        "calendar_date": date,
+        "resting_heart_rate": rhr,
+        "resting_hr_7d_avg": rhr,
+        "sleeping_seconds": sleep_hours * 3600,
+        "sleep_score": 70,
+        "sleep_deep_seconds": 3600,
+        "sleep_rem_seconds": 3600,
+        "sleep_avg_heart_rate": 53,
+        "hrv_last_night_avg": 84,
+        "hrv_weekly_avg": 84,
+        "hrv_status": hrv,
+        "body_battery_at_wake": bb,
+        "body_battery_lowest": 10,
+        "avg_stress_level": 25,
+        "total_steps": 6000,
+        "active_kilocalories": 200,
+    }
+
+
+def wellness(level):
+    if level == "green":
+        rows = [wellness_row("2026-11-30", 44, 7.6, 85)]
+    elif level == "amber":
+        rows = [wellness_row("2026-11-30", 46, 6.3, 76)]
+    elif level == "red":
+        rows = [wellness_row("2026-11-30", 49, 4.6, 55)]
+    else:
+        return {"available": False}
+    return summarize_wellness(rows)
+
+
+def conflicts_for(level="green"):
+    return detect_conflicts(
+        load_plan(),
+        wellness(level),
+        Guardrails(),
+        current_half_pb=PB,
+        today=TODAY,
+    )
+
+
+def codes(conflicts):
+    return [c["code"] for c in conflicts]
+
+
+def test_goal_mismatch_is_critical():
+    goal = [c for c in conflicts_for() if c["code"] == "GOAL_MISMATCH"]
+    assert len(goal) == 1
+    assert goal[0]["severity"] == "critical"
+    assert "1:29:30" in goal[0]["detail"]
+    assert "1:43:09" in goal[0]["detail"]
+
+
+def test_base_pace_and_long_run_are_flagged():
+    conflicts = conflicts_for()
+    base_dates = [c["date"] for c in conflicts if c["code"] == "BASE_PACE_TOO_FAST"]
+    assert base_dates == ["2026-12-01", "2026-12-02", "2026-12-06"]
+    long_run = [c for c in conflicts if c["code"] == "LONG_RUN_TOO_FAST"]
+    assert len(long_run) == 1
+    assert long_run[0]["date"] == "2026-12-05"
+    assert long_run[0]["severity"] == "critical"
+
+
+def test_gate_conflict_blocks_sprint_on_gate_day():
+    gate = [c for c in conflicts_for() if c["code"] == "GATE_CONFLICT"]
+    assert len(gate) == 1
+    assert gate[0]["date"] == "2026-12-03"
+    assert gate[0]["severity"] == "critical"
+
+
+def test_strength_missing_and_grey_zone_volume():
+    conflicts = conflicts_for()
+    assert "STRENGTH_MISSING" in codes(conflicts)
+    assert "GREY_ZONE_VOLUME" in codes(conflicts)
+    assert "GATE_EVE" in codes(conflicts)
+    # 37.12 km this week is under the 50 km weekly cap and ~161 km/month.
+    assert "WEEKLY_VOLUME" not in codes(conflicts)
+    assert "MONTHLY_VOLUME" not in codes(conflicts)
+
+
+def test_recovery_levels():
+    guardrails = Guardrails()
+    assert recovery_status(wellness("green"), guardrails)["level"] == "green"
+    assert recovery_status(wellness("amber"), guardrails)["level"] == "amber"
+    assert recovery_status(wellness("red"), guardrails)["level"] == "red"
+    assert recovery_status({"available": False}, guardrails)["level"] == "unknown"
+
+
+def test_prescription_amber_is_4km_recovery():
+    plan = load_plan()
+    recovery = recovery_status(wellness("amber"), Guardrails())
+    result = build_prescription(plan, "2026-12-01", recovery, Guardrails(), recent_longest_km=15.33)
+    assert result["decision"] == "easy_run"
+    assert result["prescription"]["distance_km"] == 4.0
+    assert result["prescription"]["hr_cap"] == 128
+    assert result["prescription"]["pace_range"] == "6:50–7:00/km"
+    assert "恢复跑" in result["headline"]
+    assert any("4km" in note for note in result["prescription"]["notes"])
+
+
+def test_prescription_green_is_5km_readiness_easy():
+    plan = load_plan()
+    recovery = recovery_status(wellness("green"), Guardrails())
+    result = build_prescription(plan, "2026-12-01", recovery, Guardrails(), recent_longest_km=15.33)
+    assert result["decision"] == "easy_run"
+    assert result["prescription"]["distance_km"] == 5.0
+    assert result["prescription"]["hr_cap"] == 133
+    assert result["prescription"]["pace_range"] == "6:35–6:45/km"
+
+
+def test_prescription_normal_base_is_6km():
+    plan = load_plan()
+    recovery = recovery_status(wellness("green"), Guardrails())
+    result = build_prescription(plan, "2026-12-02", recovery, Guardrails())
+    # 12/02 is a gate eve in the default guardrails, so it must be rest.
+    assert result["decision"] == "rest"
+
+    guardrails = Guardrails(gate_test_date="2027-02-07")
+    result = build_prescription(plan, "2026-12-02", recovery, guardrails)
+    assert result["decision"] == "easy_run"
+    assert result["prescription"]["distance_km"] == 6.3
+
+
+def test_gate_eve_is_full_rest():
+    plan = load_plan()
+    recovery = recovery_status(wellness("green"), Guardrails())
+    result = build_prescription(plan, "2026-12-02", recovery, Guardrails())
+    assert result["decision"] == "rest"
+    assert "闸门前一天" in result["headline"]
+    assert any("10.0km/h" in note for note in result["prescription"]["notes"])
+
+
+def test_prescription_gate_wins_over_sprint():
+    plan = load_plan()
+    amber = recovery_status(wellness("amber"), Guardrails())
+    result = build_prescription(plan, "2026-12-03", amber, Guardrails())
+    assert result["decision"] == "gate_test"
+    assert result["prescription"]["type"] == "gate_test"
+    assert any("顺延" in note for note in result["prescription"]["notes"])
+
+    red = recovery_status(wellness("red"), Guardrails())
+    postponed = build_prescription(plan, "2026-12-03", red, Guardrails())
+    assert postponed["decision"] == "postpone_gate"
+
+
+def test_long_run_uses_recent_longest():
+    plan = load_plan()
+    recovery = recovery_status(wellness("green"), Guardrails())
+    result = build_prescription(plan, "2026-12-05", recovery, Guardrails(), recent_longest_km=15.33)
+    assert result["decision"] == "long_run"
+    assert result["prescription"]["distance_km"] == 16.1
+    assert result["prescription"]["hr_cap"] == 146
+    assert "5:50" in result["prescription"]["notes"][0]
+
+
+def test_completed_day_short_circuits():
+    plan = load_plan()
+    recovery = recovery_status(wellness("green"), Guardrails())
+    result = build_prescription(
+        plan,
+        "2026-12-01",
+        recovery,
+        Guardrails(),
+        actual_activities=[{"name": "晨跑", "activity_type": "running", "distance": 5.0, "duration": 2000}],
+    )
+    assert result["decision"] == "completed"
+    assert "晨跑" in result["headline"]

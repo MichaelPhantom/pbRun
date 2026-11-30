@@ -1,0 +1,208 @@
+# 运维手册
+
+## 1. 依赖
+
+| 依赖 | 版本 | 用途 |
+|---|---|---|
+| Python | ≥3.8 | 运行时（本机 3.8.10） |
+| `websocket-client` | ≥1.8 | CDP websocket |
+| `pytest` | ≥8 | 测试（仅开发） |
+| Chrome/Chromium | 任意近期版本 | 已登录 Garmin CN 的浏览器 |
+
+检查：
+
+```bash
+python3 --version
+python3 -c "import websocket; print(websocket.__version__)"
+python3 -c "import pytest; print(pytest.__version__)"
+```
+
+缺 `websocket-client`：
+
+```bash
+python3 -m pip install --user websocket-client
+```
+
+skill 本身不需要安装，放在 `.opencode/skills/garmin-coach/` 即可被 OpenCode 发现。
+脚本从任意目录运行都可以（`gc.py` 会把 `scripts/` 加进 `sys.path`）。
+
+## 2. CDP 准备
+
+skill 通过本机 Chrome 的 DevTools Protocol 复用已登录会话：
+
+```bash
+# 1. Chrome 以调试端口启动（示例）
+google-chrome \
+  --remote-debugging-port=9994 \
+  --user-data-dir="$HOME/.config/google-chrome-garmin"
+
+# 2. 在打开的 Chrome 里登录 https://connect.garmin.cn
+
+# 3. 验证
+curl -s http://127.0.0.1:9994/json/version | head
+curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
+```
+
+要点：
+
+- 端口默认 **9994**；可用 `GARMIN_COACH_CDP` / `GARMIN_CN_CDP` 覆盖。
+- 必须有一个 host 精确匹配 `connect.garmin.cn` 的 page；`sso.garmin.cn` 登录页不算。
+- Chrome 111+ 新建标签页用 `PUT /json/new?url`；skill 已兼容。
+- 不要用无头模式首次登录；Garmin 有风控。
+
+## 3. 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `GARMIN_COACH_CDP` | `http://127.0.0.1:9994` | CDP 地址 |
+| `GARMIN_CN_CDP` | 同上 | 兼容旧名 |
+| `GARMIN_COACH_CACHE` | `~/.cache/garmin-coach` | 缓存根目录 |
+| `PBRUN_DB` | `/mnt/oci-block/pbrun-data/activities.db` | pbRun SQLite |
+
+显式 `--db` 优先于环境变量；显式路径不存在时**不会**回落到生产库。
+
+## 4. 缓存布局
+
+```text
+~/.cache/garmin-coach/
+├── plan.json                 # 归一化计划（schema_version=1）
+├── raw/
+│   ├── plan_fbt.json         # 原始计划响应
+│   └── events.json           # 原始比赛事件
+├── workouts/
+│   └── <uuid>.json           # 课表详情，TTL 6h
+├── history/
+│   └── YYYY-MM-DD.json       # 每日快照（按 content_hash 去重）
+└── brief/
+    └── YYYY-MM-DD.md         # 渲染后的日报
+```
+
+- 写入是原子的（tmp + `os.replace`），中断不会留下半个文件。
+- 删除整个缓存目录是安全的；下次 `fetch` 会重建。
+- `raw/` 只用于复盘，可单独删除。
+
+### 4.1 覆盖默认护栏
+
+`~/.cache/garmin-coach/guardrails.json` 可以覆盖 `rules.py:Guardrails` 的默认值，
+只写需要改的键：
+
+```json
+{
+  "gate_test_date": "2027-02-07",
+  "monthly_volume_cap_km": 200,
+  "easy_hr_cap": 133,
+  "long_run_hr_cap": 146,
+  "threshold_hr_cap": 182
+}
+```
+
+常用键：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `gate_test_date` | `2026-12-03` | 闸门日期；测完必须改成下一次 |
+| `gate_test_hr_target` | `134` | 闸门心率目标 |
+| `gate_test_speed_kmh` / `gate_test_duration_min` | `10.0` / `30` | 闸门速度与时长 |
+| `monthly_volume_cap_km` | `200` | 月跑量硬上限 |
+| `weekly_volume_cap_km` | `50` | 周跑量上限 |
+| `easy_pace_fast_sec` / `easy_pace_slow_sec` | `395` / `405` | 轻松区 6:35–6:45 |
+| `recovery_pace_fast_sec` / `recovery_pace_slow_sec` | `410` / `420` | 恢复区 6:50–7:00 |
+| `easy_hr_cap` / `recovery_hr_cap` | `133` / `128` | 轻松/恢复心率 |
+| `rhr_green` / `rhr_red` | `45` / `48` | 晨起 RHR 绿/红线 |
+| `bb_green` / `bb_red` | `75` / `65` | Body Battery 绿/红线 |
+| `long_run_hr_cap` | `146` | 长距离心率 |
+| `threshold_hr_cap` | `182` | 阈值课心率 |
+| `strength_per_week` | `2` | 每周完整力量次数 |
+| `cadence_target` | `190` | 步频 |
+
+不写这个文件时用默认值。改完后 `gc.py brief` 立即生效，不需要重新 fetch。
+
+## 5. 每日定时
+
+建议两次：
+
+```cron
+# 05:40 抓计划（Garmin 通常在凌晨改课）
+40 5 * * * cd /home/ubuntu/project/pbRun && /usr/bin/python3 .opencode/skills/garmin-coach/scripts/gc.py fetch >> /home/ubuntu/.cache/garmin-coach/fetch.log 2>&1
+
+# 06:10 出日报（等健康数据同步完成）
+10 6 * * * cd /home/ubuntu/project/pbRun && /usr/bin/python3 .opencode/skills/garmin-coach/scripts/gc.py brief >> /home/ubuntu/.cache/garmin-coach/brief.log 2>&1
+```
+
+注意：
+
+- 先跑 `cft/garmin/sync_cn_daily.sh` 同步 wellness/activities，再 `brief`；
+  否则会频繁出现 `WELLNESS_STALE`。
+- 日报是覆盖写；需要留痕用 `history/`，不要改 `brief/`。
+- 失败时看 `fetch.log` / `brief.log`；`--debug` 打完整 traceback。
+
+## 6. 快照与计划变化
+
+`fetch` 每天写一份 `history/YYYY-MM-DD.json`：
+
+- 内容相同（`content_hash` 一致）不重写；
+- `gc.py history` 列出所有快照；
+- `gc.py history --diff` 对比最近两份，输出新增/删除/变更的课。
+
+自适应计划改课是常态。改课后旧 UUID 可能 404，`fetch --refresh` 会重抓；
+`diff` 里出现“新增/删除”时，先确认是不是 Garmin 自己改的，再决定是否接受。
+
+## 7. 只读与隐私
+
+- 只发 GET；没有写 Garmin 的接口。
+- 不读取 cookie；请求在浏览器内执行。
+- 缓存只含计划、课表、比赛目标；不含账号密码、cookie、token。
+- 本地库以 `mode=ro` 打开，不会写 pbRun 数据。
+- 共享机器上建议把 `GARMIN_COACH_CACHE` 指到私有目录。
+
+## 8. 测试
+
+```bash
+cd /home/ubuntu/project/pbRun
+python3 -m pytest .opencode/skills/garmin-coach/tests -q
+```
+
+覆盖：
+
+| 文件 | 内容 |
+|---|---|
+| `test_model.py` | 配速换算、计划元数据、休息日、基础课、冲刺课、力量课、周统计 |
+| `test_rules.py` | 目标不匹配、灰区、长距离、闸门冲突、力量缺失、恢复三灯、处方 |
+| `test_render.py` | 计划/单日/周/日报渲染、缺失日期、计划 vs 实际 |
+| `test_db.py` | 时间窗、负荷/ACWR、PB、最长跑、健康汇总、无库降级 |
+
+测试不依赖真实 Garmin 会话，也不依赖生产库；fixtures 在 `tests/fixtures/`。
+
+## 9. 故障排查
+
+| 症状 | 原因 | 处理 |
+|---|---|---|
+| `CDP endpoint ... not reachable` | Chrome 没开调试端口 | 用 `--remote-debugging-port=9994` 重启 |
+| `No connect.garmin.cn tab found` | 没有业务标签页 | 打开 connect 首页；skill 会尝试新建 |
+| `Garmin tab is on the login page` | 会话过期 | 在 Chrome 完成登录 |
+| `Garmin API ... 401/403` | CSRF/会话失效 | 刷新页面，重新 `fetch` |
+| `Garmin API ... 404` | 计划/课被替换 | `fetch --refresh`；必要时 `--plan-id` |
+| `taskList 为空` | 计划已结束或选错计划 | `plan` 看日期；`fetch --plan-id` |
+| 计划只有 7 天 | 自适应计划只物化两周 | 正常；下周再 fetch |
+| `WELLNESS_STALE` | 手表未同步 | 先跑同步脚本；或按当晨手表数据复核 |
+| `本地数据库 ... 未找到` | 路径不对 | 设 `PBRUN_DB` 或 `--db` |
+| 日报数字与 Garmin 页面不一致 | 页面显示的是摘要/取整 | 以 `plan.json` 与逐步骤为准 |
+| 缓存过期警告 | `fetched_at` > 6h | `gc.py fetch` |
+
+## 10. 升级与兼容
+
+- `schema_version=1` 只增字段，不删不改语义；消费方按字段存在性降级。
+- 新增端点或字段时，先加 fixture，再改 `model.py`，最后补测试。
+- 不把 Garmin 的临时字段（`*I18nKey`、`displayOrder`）写进归一化层。
+- 变更处方规则时，同步更新 `references/coaching-guardrails.md` 与测试。
+
+## 11. 卸载
+
+删除目录即可：
+
+```bash
+rm -rf /home/ubuntu/project/pbRun/.opencode/skills/garmin-coach
+rm -rf ~/.cache/garmin-coach
+```
+
+不会影响 pbRun 主库或 Garmin 账号。

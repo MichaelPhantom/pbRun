@@ -1,0 +1,771 @@
+"""Coach guardrails and the plan-vs-P1 conflict engine.
+
+The Garmin Coach plan is an *input*, not the authority.  This module encodes the
+athlete's P1 constraints (aerobic rebuild, <=200 km/month, one quality session
+per week, 190 spm, chest strap) and turns every disagreement into an explicit,
+severity-ranked conflict with a concrete recommendation.
+
+The rules are deliberately conservative: when the data is ambiguous, the
+prescription falls back to the easy aerobic zone instead of guessing.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+from .model import find_day, find_week, iter_workouts, parse_date
+
+
+@dataclass
+class Guardrails:
+    # Aerobic rebuild (P1)
+    easy_pace_fast_sec: int = 395          # 6:35/km
+    easy_pace_slow_sec: int = 405          # 6:45/km
+    easy_hr_cap: int = 133
+    recovery_pace_fast_sec: int = 410      # 6:50/km
+    recovery_pace_slow_sec: int = 420      # 7:00/km
+    recovery_hr_cap: int = 128
+    long_run_hr_cap: int = 146
+    long_run_pace_floor_sec: int = 350     # never faster than 5:50/km
+    threshold_hr_cap: int = 182
+    monthly_volume_cap_km: float = 200.0
+    weekly_volume_cap_km: float = 50.0
+    quality_per_week: int = 1
+    strength_per_week: int = 2
+    strength_before_quality_hours: int = 48
+    cadence_target: int = 190
+
+    # Gate test (2026-12-03)
+    gate_test_date: str = "2026-12-03"
+    gate_test_speed_kmh: float = 10.0
+    gate_test_duration_min: int = 30
+    gate_test_hr_target: int = 134
+
+    # Recovery gates
+    sleep_green_hours: float = 7.0
+    sleep_amber_hours: float = 6.0
+    rhr_green: int = 45
+    rhr_red: int = 48
+    bb_green: int = 75
+    bb_red: int = 65
+    hrv_low_days_red: int = 3
+
+    # Goal realism
+    goal_tolerance_sec: int = 300
+
+    # A run whose midpoint is faster than this is "grey zone" for this athlete.
+    grey_zone_fast_sec: int = 395
+
+    @classmethod
+    def from_dict(cls, data: Optional[Dict[str, Any]]) -> "Guardrails":
+        if not data:
+            return cls()
+        allowed = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
+        return cls(**{k: v for k, v in data.items() if k in allowed})
+
+
+SEVERITY_ORDER = {"critical": 0, "warn": 1, "info": 2}
+
+
+def _conflict(code: str, severity: str, title: str, detail: str, recommendation: str, date: Optional[str] = None) -> Dict[str, Any]:
+    return {
+        "code": code,
+        "severity": severity,
+        "date": date,
+        "title": title,
+        "detail": detail,
+        "recommendation": recommendation,
+    }
+
+
+# ------------------------------------------------------------------- recovery
+def recovery_status(wellness: Optional[Dict[str, Any]], guardrails: Guardrails) -> Dict[str, Any]:
+    if not wellness or not wellness.get("available"):
+        return {
+            "level": "unknown",
+            "label": "未知",
+            "reasons": ["没有本地健康数据（daily_wellness）"],
+            "metrics": {},
+        }
+
+    reasons = []  # type: List[str]
+    red = False
+    green = True
+
+    rhr = wellness.get("rhr")
+    if rhr is not None:
+        if rhr >= guardrails.rhr_red:
+            red = True
+            reasons.append("晨起 RHR %s ≥ %s" % (rhr, guardrails.rhr_red))
+        elif rhr > guardrails.rhr_green:
+            green = False
+            reasons.append("晨起 RHR %s 高于绿灯线 %s" % (rhr, guardrails.rhr_green))
+
+    sleep = wellness.get("sleep_hours")
+    if sleep is not None:
+        if sleep < 5.0:
+            red = True
+            reasons.append("昨晚睡眠 %.1fh < 5h" % sleep)
+        elif sleep < guardrails.sleep_green_hours:
+            green = False
+            reasons.append("昨晚睡眠 %.1fh 未达 %.1fh" % (sleep, guardrails.sleep_green_hours))
+
+    sleep3 = wellness.get("sleep_3d_avg")
+    if sleep3 is not None:
+        if sleep3 < 5.0:
+            red = True
+            reasons.append("近 3 晚平均睡眠 %.1fh < 5.0h" % sleep3)
+        elif sleep3 < 6.5:
+            green = False
+            reasons.append("近 3 晚平均睡眠 %.1fh 偏低（<6.5h）" % sleep3)
+
+    bb = wellness.get("bb_wake")
+    if bb is not None:
+        if bb < guardrails.bb_red:
+            red = True
+            reasons.append("起床 Body Battery %s < %s" % (bb, guardrails.bb_red))
+        elif bb < guardrails.bb_green:
+            green = False
+            reasons.append("起床 Body Battery %s 未达 %s" % (bb, guardrails.bb_green))
+
+    hrv_status = (wellness.get("hrv_status") or "").upper()
+    if hrv_status == "LOW":
+        rows = wellness.get("rows") or []
+        low_streak = 0
+        for row in reversed(rows):
+            if (row.get("hrv_status") or "").upper() == "LOW":
+                low_streak += 1
+            else:
+                break
+        if low_streak >= guardrails.hrv_low_days_red:
+            red = True
+            reasons.append("HRV 连续 %d 天 LOW" % low_streak)
+        else:
+            green = False
+            reasons.append("HRV 状态 LOW（连续 %d 天）" % max(low_streak, 1))
+    elif hrv_status in ("UNBALANCED", "HIGH"):
+        green = False
+        reasons.append("HRV 状态 %s" % hrv_status)
+
+    if red:
+        level = "red"
+    elif green:
+        level = "green"
+    else:
+        level = "amber"
+
+    label = {"green": "绿灯", "amber": "黄灯", "red": "红灯"}.get(level, level)
+    return {
+        "level": level,
+        "label": label,
+        "reasons": reasons or ["RHR、睡眠、HRV、Body Battery 均在绿灯区"],
+        "metrics": {
+            "rhr": rhr,
+            "sleep_hours": sleep,
+            "sleep_3d_avg": sleep3,
+            "bb_wake": bb,
+            "hrv_status": hrv_status,
+        },
+    }
+
+
+# ------------------------------------------------------------------ conflicts
+def detect_conflicts(
+    plan: Dict[str, Any],
+    wellness: Optional[Dict[str, Any]],
+    guardrails: Guardrails,
+    current_half_pb: Optional[Dict[str, Any]] = None,
+    today: Optional[_dt.date] = None,
+) -> List[Dict[str, Any]]:
+    today = today or _dt.date.today()
+    conflicts = []  # type: List[Dict[str, Any]]
+
+    goal = (plan.get("plan") or {}).get("goal") or {}
+    goal_sec = goal.get("time_sec")
+    if goal_sec and current_half_pb and current_half_pb.get("duration_sec"):
+        pb_sec = int(current_half_pb["duration_sec"])
+        gap = pb_sec - int(goal_sec)
+        if gap > guardrails.goal_tolerance_sec:
+            conflicts.append(
+                _conflict(
+                    "GOAL_MISMATCH",
+                    "critical",
+                    "Garmin 计划目标远高于当前能力",
+                    "计划目标 %s，当前半马 PB %s（%s），差 %s。"
+                    % (goal.get("time_label"), current_half_pb.get("time_label"), current_half_pb.get("date"), _format_gap(gap)),
+                    "不要把 1:29 当作 13 周内的执行目标；按 P1 的 6 个月 1:43–1:45 执行，Garmin 目标只作训练参照。",
+                )
+            )
+        elif gap > 0:
+            conflicts.append(
+                _conflict(
+                    "GOAL_MISMATCH",
+                    "warn",
+                    "Garmin 计划目标略高于当前 PB",
+                    "计划目标 %s，当前半马 PB %s，差 %s。"
+                    % (goal.get("time_label"), current_half_pb.get("time_label"), _format_gap(gap)),
+                    "可以保留为目标，但不要按目标配速跑所有基础课。",
+                )
+            )
+
+    # Per-workout pace checks
+    for workout in iter_workouts(plan):
+        if workout.get("sport") != "running":
+            continue
+        target = workout.get("target") or {}
+        if target.get("type") != "pace":
+            continue
+        fast = target.get("fast_sec_per_km")
+        slow = target.get("slow_sec_per_km")
+        if not fast or not slow:
+            continue
+        midpoint = (fast + slow) / 2.0
+        phrase = workout.get("phrase")
+        date = workout.get("calendar_date")
+
+        if phrase == "LONG_WORKOUT" and fast < guardrails.long_run_pace_floor_sec:
+            conflicts.append(
+                _conflict(
+                    "LONG_RUN_TOO_FAST",
+                    "critical",
+                    "长距离目标配速快于 P1 下限",
+                    "%s 长距离目标 %s；P1 要求任何 1km 不得快于 %s/km，且 HR≤%d。"
+                    % (date, target.get("label"), _pace(guardrails.long_run_pace_floor_sec), guardrails.long_run_hr_cap),
+                    "长距离按 %s–%s/km、HR≤%d 执行，Garmin 配速只作上限提醒。"
+                    % (_pace(guardrails.easy_pace_fast_sec), _pace(guardrails.easy_pace_slow_sec), guardrails.long_run_hr_cap),
+                    date,
+                )
+            )
+        elif phrase in ("BASE", "TRAINING_READINESS_BASE") and midpoint < guardrails.easy_pace_fast_sec:
+            conflicts.append(
+                _conflict(
+                    "BASE_PACE_TOO_FAST",
+                    "critical",
+                    "Garmin 基础课配速落在灰区",
+                    "%s「%s」目标 %s（中点 %s/km）；P1 轻松区是 %s–%s/km、HR≤%d。"
+                    % (
+                        date,
+                        workout.get("name"),
+                        target.get("label"),
+                        _pace(midpoint),
+                        _pace(guardrails.easy_pace_fast_sec),
+                        _pace(guardrails.easy_pace_slow_sec),
+                        guardrails.easy_hr_cap,
+                    ),
+                    "按 HR≤%d 跑，配速自然落到 %s–%s/km；不要追 Garmin 的 %s。"
+                    % (
+                        guardrails.easy_hr_cap,
+                        _pace(guardrails.easy_pace_fast_sec),
+                        _pace(guardrails.easy_pace_slow_sec),
+                        target.get("label"),
+                    ),
+                    date,
+                )
+            )
+
+    # Week-level checks
+    for week in plan.get("weeks") or []:
+        quality = int(week.get("quality_sessions") or 0)
+        grey = _grey_zone_count(week, guardrails)
+        if quality > guardrails.quality_per_week:
+            conflicts.append(
+                _conflict(
+                    "QUALITY_DENSITY",
+                    "warn",
+                    "本周质量课超过 P1 上限",
+                    "%s–%s 有 %d 次质量课（P1 上限 %d 次/周）。"
+                    % (week.get("start"), week.get("end"), quality, guardrails.quality_per_week),
+                    "保留 1 次质量课，其余改为 HR≤%d 的轻松跑。" % guardrails.easy_hr_cap,
+                    week.get("start"),
+                )
+            )
+        if quality + grey > guardrails.quality_per_week + 2:
+            conflicts.append(
+                _conflict(
+                    "GREY_ZONE_VOLUME",
+                    "warn",
+                    "本周中高强度刺激偏多",
+                    "%s–%s 有 %d 次质量课 + %d 次灰区基础课（目标中点快于 %s/km）。"
+                    % (week.get("start"), week.get("end"), quality, grey, _pace(guardrails.grey_zone_fast_sec)),
+                    "基础课全部压到 HR≤%d；灰区课不等于轻松课。" % guardrails.easy_hr_cap,
+                    week.get("start"),
+                )
+            )
+        projected = float(week.get("running_km") or 0)
+        if projected > guardrails.weekly_volume_cap_km:
+            conflicts.append(
+                _conflict(
+                    "WEEKLY_VOLUME",
+                    "warn",
+                    "本周跑量超过 P1 周上限",
+                    "%s–%s 计划跑量约 %.1fkm（P1 周上限 %.1fkm）。"
+                    % (week.get("start"), week.get("end"), projected, guardrails.weekly_volume_cap_km),
+                    "按 P1 模板 48–50km 执行；超出部分改为轻松跑或直接删掉。",
+                    week.get("start"),
+                )
+            )
+        if projected * 4.33 > guardrails.monthly_volume_cap_km:
+            conflicts.append(
+                _conflict(
+                    "MONTHLY_VOLUME",
+                    "warn",
+                    "按本周推算月跑量超过 200km",
+                    "%s–%s 计划跑量约 %.1fkm，按 4.33 周/月推算约 %.0fkm。"
+                    % (week.get("start"), week.get("end"), projected, projected * 4.33),
+                    "月跑量硬上限 200km；优先删基础课，不删长距离。",
+                    week.get("start"),
+                )
+            )
+
+        # Strength before quality (48h)
+        full_strength = [
+            w for w in week.get("workouts") or []
+            if w.get("sport") == "strength_training" and not _is_activation(w)
+        ]
+        quality_workouts = [w for w in week.get("workouts") or [] if w.get("sport") == "running" and w.get("is_quality")]
+        for strength in full_strength:
+            s_date = parse_date(strength.get("calendar_date"))
+            if not s_date:
+                continue
+            for quality_w in quality_workouts:
+                q_date = parse_date(quality_w.get("calendar_date"))
+                if not q_date:
+                    continue
+                delta_hours = (q_date - s_date).total_seconds() / 3600.0
+                if 0 <= delta_hours < guardrails.strength_before_quality_hours:
+                    conflicts.append(
+                        _conflict(
+                            "STRENGTH_SPACING",
+                            "warn",
+                            "力量课离质量课太近",
+                            "%s 力量「%s」距 %s 质量课仅 %.0f 小时（P1 要求 ≥%d 小时）。"
+                            % (
+                                strength.get("calendar_date"),
+                                strength.get("name"),
+                                quality_w.get("calendar_date"),
+                                delta_hours,
+                                guardrails.strength_before_quality_hours,
+                            ),
+                            "把力量课移到质量课后 24h 或另一天；质量课前 48h 只做激活/ mobility。",
+                            strength.get("calendar_date"),
+                        )
+                    )
+
+        if len(full_strength) < guardrails.strength_per_week:
+            conflicts.append(
+                _conflict(
+                    "STRENGTH_MISSING",
+                    "warn",
+                    "本周完整力量课不足",
+                    "%s–%s 只有 %d 次完整力量课（P1 要求 %d 次/周；跑前激活不计入）。"
+                    % (week.get("start"), week.get("end"), len(full_strength), guardrails.strength_per_week),
+                    "补 2 次 30–40min 力量：提踵 3×20–30/单边、单腿硬拉 3×20/单边、弓步抬膝 3×20/单边。",
+                    week.get("start"),
+                )
+            )
+
+    # Gate test conflicts
+    gate_date = parse_date(guardrails.gate_test_date)
+    if gate_date:
+        for workout in iter_workouts(plan):
+            w_date = parse_date(workout.get("calendar_date"))
+            if not w_date:
+                continue
+            delta_hours = (w_date - gate_date).total_seconds() / 3600.0
+            if delta_hours == -24 and workout.get("sport") == "running":
+                conflicts.append(
+                    _conflict(
+                        "GATE_EVE",
+                        "warn",
+                        "闸门前一天排了跑步课",
+                        "%s「%s」距 %s 闸门复测前 24 小时。" % (workout.get("calendar_date"), workout.get("name"), guardrails.gate_test_date),
+                        "按 P1 改为完全休息；闸门测量优先于这节基础课。",
+                        workout.get("calendar_date"),
+                    )
+                )
+            if -48 <= delta_hours <= 48 and (workout.get("is_quality") or (workout.get("is_strength") and not _is_activation(workout))):
+                conflicts.append(
+                    _conflict(
+                        "GATE_CONFLICT",
+                        "critical",
+                        "闸门复测前后 48h 有强度课",
+                        "%s「%s」距 %s 闸门复测 %+.0f 小时。"
+                        % (workout.get("calendar_date"), workout.get("name"), guardrails.gate_test_date, delta_hours),
+                        "闸门复测前 48h 只做轻松跑/休息；把这次强度课移到复测后 48h 之外。",
+                        workout.get("calendar_date"),
+                    )
+                )
+
+    # Recovery gate
+    recovery = recovery_status(wellness, guardrails)
+    if recovery["level"] == "red":
+        conflicts.append(
+            _conflict(
+                "RECOVERY_RED",
+                "critical",
+                "恢复红灯",
+                "；".join(recovery["reasons"]),
+                "今天不跑强度，改为休息或 20–30min 步行；闸门/质量课顺延。",
+                today.isoformat(),
+            )
+        )
+    elif recovery["level"] == "amber":
+        conflicts.append(
+            _conflict(
+                "RECOVERY_AMBER",
+                "warn",
+                "恢复黄灯",
+                "；".join(recovery["reasons"]),
+                "只做恢复跑（HR≤%d）或休息；不加距离、不加加速跑。" % guardrails.recovery_hr_cap,
+                today.isoformat(),
+            )
+        )
+
+    # Recovery data freshness: a 06:00 brief often runs before the watch syncs.
+    wellness_date = (wellness or {}).get("date")
+    if wellness_date and wellness_date != today.isoformat():
+        conflicts.append(
+            _conflict(
+                "WELLNESS_STALE",
+                "warn",
+                "恢复判定不是今天的数据",
+                "最近一条健康数据是 %s，不是 %s；晨起 RHR / Body Battery 可能已经变化。"
+                % (wellness_date, today.isoformat()),
+                "出发前看手表复核：RHR≥48 或 BB<65 改休息；RHR 46–47 或 BB 65–74 只跑 4km/快走。",
+                today.isoformat(),
+            )
+        )
+
+    # Materialization caveat
+    if plan.get("warnings"):
+        for warning in plan["warnings"]:
+            conflicts.append(_conflict("PLAN_MATERIALIZATION", "info", "计划覆盖范围", warning, "只按已物化的日期排课，不要外推未来课表。"))
+
+    # Garmin uses pace targets, not HR
+    if any(w.get("sport") == "running" for w in iter_workouts(plan)):
+        conflicts.append(
+            _conflict(
+                "PACE_TARGET_NOT_HR",
+                "info",
+                "Garmin 课表按配速，不按心率",
+                "Garmin 自适应课的目标类型是 pace.zone；你的 P1 闸门与轻松区都以心率定义。",
+                "所有跑步课用胸带、按 HR 上限执行；配速只作参考。腕式光学在同速度下会高 6–10 拍，不可用于判定。",
+            )
+        )
+
+    conflicts.sort(key=lambda c: (SEVERITY_ORDER.get(c["severity"], 9), c.get("date") or ""))
+    return conflicts
+
+
+# --------------------------------------------------------------- prescription
+def build_prescription(
+    plan: Dict[str, Any],
+    date_str: str,
+    recovery: Dict[str, Any],
+    guardrails: Guardrails,
+    actual_activities: Optional[List[Dict[str, Any]]] = None,
+    recent_longest_km: Optional[float] = None,
+) -> Dict[str, Any]:
+    day = find_day(plan, date_str)
+    workouts = (day or {}).get("workouts") or []
+    running = [w for w in workouts if w.get("sport") == "running"]
+    strength = [w for w in workouts if w.get("sport") == "strength_training"]
+    rest = [w for w in workouts if w.get("sport") == "rest"]
+    actual = actual_activities or []
+
+    result = {
+        "date": date_str,
+        "recovery_level": recovery.get("level"),
+        "garmin": [
+            {
+                "name": w.get("name"),
+                "sport": w.get("sport_label"),
+                "duration": w.get("duration_label"),
+                "target": w.get("target_label"),
+                "summary": w.get("summary"),
+                "effect": w.get("effect_label"),
+                "phrase": w.get("phrase_label"),
+            }
+            for w in workouts
+        ],
+        "actual": [
+            {
+                "name": a.get("name"),
+                "type": a.get("activity_type"),
+                "distance_km": round(float(a.get("distance") or 0), 2),
+                "duration_min": round(float(a.get("duration") or 0) / 60.0, 1),
+                "avg_hr": a.get("average_heart_rate"),
+            }
+            for a in actual
+        ],
+        "decision": "rest",
+        "headline": "休息",
+        "prescription": None,
+        "reasons": [],
+        "warnings": [],
+    }
+
+    if actual:
+        result["decision"] = "completed"
+        result["headline"] = "今天已经训练过：%s" % "、".join(a.get("name") or "活动" for a in actual)
+        result["reasons"].append("本地库已有今天的活动，不再叠加第二次跑步。")
+        return result
+
+    gate_date = parse_date(guardrails.gate_test_date)
+    today = parse_date(date_str)
+    is_gate = bool(gate_date and today and today == gate_date)
+
+    if is_gate:
+        if recovery.get("level") == "red":
+            result["decision"] = "postpone_gate"
+            result["headline"] = "闸门复测顺延：今天是恢复红灯"
+            result["prescription"] = {
+                "type": "rest",
+                "notes": ["完全休息或 20–30min 步行", "把闸门复测移到 RHR≤45、睡眠≥7h、BB≥75 的早晨"],
+            }
+            result["reasons"].extend(recovery.get("reasons") or [])
+            return result
+        result["decision"] = "gate_test"
+        result["headline"] = "今天做闸门复测（不是普通训练）"
+        result["prescription"] = {
+            "type": "gate_test",
+            "speed_kmh": guardrails.gate_test_speed_kmh,
+            "duration_min": guardrails.gate_test_duration_min,
+            "hr_target": guardrails.gate_test_hr_target,
+            "protocol": [
+                "跑步机 1% 坡度",
+                "%.1f km/h（%s/km）" % (guardrails.gate_test_speed_kmh, _pace(3600.0 / guardrails.gate_test_speed_kmh)),
+                "胸带，开跑前打湿电极、静置 30 秒",
+                "记录室温（温度计，不用手表温度）",
+                "取第 10–30 分钟逐秒心率均值",
+            ],
+            "notes": ["48h 内无强度课、无力量；测试前 3 小时不喝咖啡"],
+        }
+        if recovery.get("level") == "amber":
+            result["prescription"]["notes"].append(
+                "恢复黄灯：若昨晚睡眠 <6h 或晨起 RHR >46，闸门顺延到明天"
+            )
+            result["reasons"].extend(recovery.get("reasons") or [])
+        result["reasons"].append("今天是 P1 闸门复测日，优先级高于 Garmin 课表。")
+        return result
+
+    if gate_date and today and today == gate_date - _dt.timedelta(days=1):
+        result["decision"] = "rest"
+        result["headline"] = "闸门前一天：完全休息"
+        result["prescription"] = {
+            "type": "rest",
+            "notes": [
+                "不跑、不力量；可 20–30min 步行",
+                "明早闸门：跑步机 1% 坡度、10.0km/h、30min、胸带",
+                "今晚目标睡眠 ≥7h；测试前 3 小时不喝咖啡",
+            ],
+        }
+        result["reasons"].append("P1 闸门前一天休息，避免残余疲劳污染测量。")
+        return result
+
+    if recovery.get("level") == "red":
+        result["decision"] = "rest"
+        result["headline"] = "恢复红灯：今天休息"
+        result["prescription"] = {
+            "type": "rest",
+            "notes": ["不跑、不力量；可 20–30min 步行", "补水、补觉，目标今晚 ≥7h"],
+        }
+        result["reasons"].extend(recovery.get("reasons") or [])
+        return result
+
+    # Garmin rest day
+    if not workouts or rest:
+        result["decision"] = "rest"
+        result["headline"] = "Garmin 安排休息：今天不跑"
+        result["prescription"] = {"type": "rest", "notes": ["可 20–30min 步行或拉伸"]}
+        result["reasons"].append("Garmin 把今天标为休息日。")
+        return result
+
+    # Running first
+    if running:
+        quality = [w for w in running if w.get("is_quality")]
+        long_run = [w for w in running if w.get("is_long")]
+        easy = [w for w in running if not w.get("is_quality") and not w.get("is_long")]
+
+        if quality:
+            if recovery.get("level") != "green":
+                result["decision"] = "downgrade"
+                result["headline"] = "把质量课降级为恢复跑（恢复未到绿灯）"
+                result["prescription"] = _easy_prescription(guardrails, distance_km=5.0, recovery=True)
+                result["reasons"].append("Garmin 安排的是质量课，但今天恢复未到绿灯；P1 优先恢复。")
+                result["reasons"].extend(recovery.get("reasons") or [])
+                return result
+            result["decision"] = "quality"
+            result["headline"] = "执行质量课，但按 HR≤%d 封顶" % guardrails.threshold_hr_cap
+            result["prescription"] = {
+                "type": "quality",
+                "structure": quality[0].get("summary"),
+                "target_label": quality[0].get("target_label"),
+                "hr_cap": guardrails.threshold_hr_cap,
+                "cadence": guardrails.cadence_target,
+                "notes": [
+                    "用胸带；HR 到 %d 就降速，不追配速" % guardrails.threshold_hr_cap,
+                    "质量课前 48h 不做完整力量课",
+                ],
+            }
+            result["reasons"].append("恢复绿灯，且本周质量课不超过 1 次。")
+            return result
+
+        if long_run:
+            if recovery.get("level") != "green":
+                result["decision"] = "downgrade"
+                result["headline"] = "长距离降级为轻松跑（恢复未到绿灯）"
+                result["prescription"] = _easy_prescription(guardrails, distance_km=6.0, recovery=True)
+                result["reasons"].append("Garmin 安排长距离，但今天恢复未到绿灯；P1 优先恢复。")
+                result["reasons"].extend(recovery.get("reasons") or [])
+                return result
+            result["decision"] = "long_run"
+            result["headline"] = "长距离：按 HR≤%d，禁止加速" % guardrails.long_run_hr_cap
+            result["prescription"] = {
+                "type": "long_run",
+                "distance_km": _long_run_distance(long_run[0], guardrails, recent_longest_km),
+                "pace_range": "%s–%s/km" % (_pace(guardrails.easy_pace_fast_sec), _pace(guardrails.easy_pace_slow_sec)),
+                "hr_cap": guardrails.long_run_hr_cap,
+                "cadence": guardrails.cadence_target,
+                "notes": [
+                    "任何 1km 不得快于 %s/km" % _pace(guardrails.long_run_pace_floor_sec),
+                    "末 3km 不快于前 3km；不做加速跑",
+                ],
+            }
+            result["reasons"].append(
+                "Garmin 长距离只排 %s（约 %.1fkm）；P1 按近 28 天最长跑 +5%% 排 %.1fkm。"
+                % (long_run[0].get("duration_label"), float(long_run[0].get("projected_distance_km") or 0), result["prescription"]["distance_km"])
+            )
+            result["reasons"].append("Garmin 目标 %s 太快；按 P1 心率与配速下限执行。" % long_run[0].get("target_label"))
+            return result
+
+        # Easy / base
+        is_recovery = recovery.get("level") != "green"
+        distance = _easy_distance(easy[0] if easy else running[0], guardrails)
+        if is_recovery:
+            distance = min(distance, 4.0)
+        result["decision"] = "easy_run"
+        result["prescription"] = _easy_prescription(guardrails, distance_km=distance, recovery=is_recovery)
+        if is_recovery:
+            result["headline"] = "恢复跑：HR≤%d，%.1fkm 即可" % (result["prescription"]["hr_cap"], distance)
+        else:
+            result["headline"] = "轻松跑：按 HR≤%d，不追 Garmin 配速" % guardrails.easy_hr_cap
+        result["reasons"].append("Garmin 基础课目标 %s 落在灰区；按 P1 轻松区执行。" % (easy[0].get("target_label") if easy else running[0].get("target_label")))
+        if any(_is_activation(w) for w in strength):
+            result["reasons"].append("Garmin 的跑前激活不计入每周 2 次力量；恢复黄灯时跳过。")
+        return result
+
+    # Strength-only day
+    if strength:
+        full = [w for w in strength if not _is_activation(w)]
+        if full:
+            result["decision"] = "strength"
+            result["headline"] = "力量课：30–40min，质量课前 48h 不做"
+            result["prescription"] = {
+                "type": "strength",
+                "duration_min": 35,
+                "exercises": [
+                    "提踵 3×20–30/单边",
+                    "单腿硬拉 3×20/单边",
+                    "弓步抬膝 3×20/单边",
+                ],
+                "notes": ["不计入跑量", "与质量课至少间隔 48h"],
+            }
+            result["reasons"].append("Garmin 安排完整力量课；用 P1 的三个动作替换，确保跑者专项刺激。")
+            return result
+        result["decision"] = "activation"
+        result["headline"] = "跑前激活：5–10min 即可，不算力量课"
+        result["prescription"] = {
+            "type": "activation",
+            "duration_min": 10,
+            "notes": ["只做动态激活/髋踝活动", "恢复黄灯/红灯时跳过"],
+        }
+        result["reasons"].append("Garmin 的跑前激活是低负荷激活，不计入每周 2 次力量。")
+        return result
+
+    result["headline"] = "今天没有可执行课"
+    return result
+
+
+def _easy_prescription(guardrails: Guardrails, distance_km: float, recovery: bool) -> Dict[str, Any]:
+    hr_cap = guardrails.recovery_hr_cap if recovery else guardrails.easy_hr_cap
+    pace_fast = guardrails.recovery_pace_fast_sec if recovery else guardrails.easy_pace_fast_sec
+    pace_slow = guardrails.recovery_pace_slow_sec if recovery else guardrails.easy_pace_slow_sec
+    return {
+        "type": "easy_run",
+        "distance_km": round(distance_km, 1),
+        "pace_range": "%s–%s/km" % (_pace(pace_fast), _pace(pace_slow)),
+        "hr_cap": hr_cap,
+        "cadence": guardrails.cadence_target,
+        "notes": [
+            "HR %d 是硬上限，不是平均值" % hr_cap,
+            "任何 1km 不快于 %s/km" % _pace(pace_fast),
+            "跑完不喘、不出大汗才算恢复跑",
+        ]
+        + (
+            [
+                "晨起 RHR 46–47 或 BB 65–74：4km/快走；RHR≥48 或 BB<65：改休息",
+                "恢复黄灯不加距离、不做加速跑",
+            ]
+            if recovery
+            else []
+        ),
+    }
+
+
+def _easy_distance(workout: Dict[str, Any], guardrails: Guardrails) -> float:
+    projected = float(workout.get("projected_distance_km") or 0)
+    if projected <= 0:
+        return 6.0
+    # Garmin's TRAINING_READINESS_BASE explicitly says "you look fatigued, keep
+    # it easy" — cap it at 5 km even on a green morning.
+    if workout.get("phrase") == "TRAINING_READINESS_BASE":
+        return max(4.0, min(5.0, round(projected, 1)))
+    return max(5.0, min(8.0, round(projected, 1)))
+
+
+def _long_run_distance(
+    workout: Dict[str, Any],
+    guardrails: Guardrails,
+    recent_longest_km: Optional[float] = None,
+) -> float:
+    """P1 long run = 5% over the recent 28-day longest run, clamped 12-18 km.
+
+    Garmin's own projection is usually shorter (it prescribes time, not the P1
+    template); take the larger of the two so a cutback week never silently
+    shortens the long run, but never exceed 18 km.
+    """
+    projected = float(workout.get("projected_distance_km") or 0)
+    base = recent_longest_km * 1.05 if recent_longest_km else 15.0
+    return round(max(12.0, min(18.0, max(projected, base))), 1)
+
+
+def _grey_zone_count(week: Dict[str, Any], guardrails: Guardrails) -> int:
+    count = 0
+    for workout in week.get("workouts") or []:
+        if workout.get("sport") != "running" or workout.get("is_quality") or workout.get("is_long"):
+            continue
+        target = workout.get("target") or {}
+        fast = target.get("fast_sec_per_km")
+        slow = target.get("slow_sec_per_km")
+        if fast and slow and (fast + slow) / 2.0 < guardrails.grey_zone_fast_sec:
+            count += 1
+    return count
+
+
+def _is_activation(workout: Dict[str, Any]) -> bool:
+    phrase = workout.get("phrase") or ""
+    name = workout.get("name") or ""
+    return "PRE_RUN_ACTIVATION" in phrase or "激活" in name
+
+
+def _pace(seconds: float) -> str:
+    seconds = int(round(seconds))
+    return "%d:%02d" % (seconds // 60, seconds % 60)
+
+
+def _format_gap(seconds: int) -> str:
+    sign = "+" if seconds >= 0 else "-"
+    seconds = abs(int(seconds))
+    return "%s%d:%02d" % (sign, seconds // 60, seconds % 60)

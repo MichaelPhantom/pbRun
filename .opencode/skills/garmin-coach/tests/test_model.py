@@ -1,0 +1,108 @@
+import json
+
+from conftest import FIXTURES
+from garmin_coach.model import (
+    find_day,
+    find_week,
+    format_duration,
+    format_pace,
+    mps_to_sec_per_km,
+    normalize_plan,
+)
+
+
+def load_plan():
+    raw = json.loads((FIXTURES / "plan_fbt.json").read_text(encoding="utf-8"))
+    events = json.loads((FIXTURES / "events_plan.json").read_text(encoding="utf-8"))
+    details = {}
+    for name in ("workout_base.json", "workout_sprint.json", "workout_strength.json"):
+        payload = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+        details[payload["workoutUuid"]] = payload
+    return normalize_plan(raw, events, details, fetched_at="2026-12-01T06:00:00")
+
+
+def test_pace_conversion():
+    assert round(mps_to_sec_per_km(3.138), 1) == 318.7
+    assert format_pace(318.7) == "5:19"
+    assert format_pace(360.1) == "6:00"
+    assert format_duration(2940) == "49:00"
+    assert format_duration(45) == "45s"
+
+
+def test_plan_metadata_and_goal():
+    plan = load_plan()
+    meta = plan["plan"]
+    assert meta["name"] == "半马129 计划"
+    assert meta["id"] == 1131268
+    assert meta["goal"]["time_sec"] == 5370
+    assert meta["goal"]["time_label"] == "1:29:30"
+    assert meta["goal"]["distance_km"] == 21.1
+    assert meta["goal"]["pace_label"] == "4:15"
+    assert meta["current_phase"]["phase"] == "BUILD"
+
+
+def test_plan_days_and_rest_days():
+    plan = load_plan()
+    dates = [day["date"] for day in plan["days"]]
+    assert dates == [
+        "2026-11-30",
+        "2026-12-01",
+        "2026-12-02",
+        "2026-12-03",
+        "2026-12-04",
+        "2026-12-05",
+        "2026-12-06",
+    ]
+    rest = find_day(plan, "2026-11-30")
+    assert rest["rest_day"] is True
+    assert rest["workouts"][0]["name"] == "休息"
+
+
+def test_base_workout_normalization():
+    plan = load_plan()
+    day = find_day(plan, "2026-12-01")
+    names = [w["name"] for w in day["workouts"]]
+    assert names == ["跑前激活1", "基础训练"]
+    base = [w for w in day["workouts"] if w["name"] == "基础训练"][0]
+    assert base["sport"] == "running"
+    assert base["target"]["label"] == "5:19–6:00/km"
+    assert base["target"]["fast_sec_per_km"] == 318.7
+    assert base["target"]["slow_sec_per_km"] == 360.1
+    assert base["duration_label"] == "49:00"
+    assert base["projected_distance_km"] == 8.66
+    assert base["phrase"] == "TRAINING_READINESS_BASE"
+    assert base["is_quality"] is False
+
+
+def test_sprint_workout_normalization():
+    plan = load_plan()
+    sprint = [w for w in find_day(plan, "2026-12-03")["workouts"] if w["name"] == "冲刺训练"][0]
+    assert sprint["is_quality"] is True
+    assert sprint["target"]["label"] == "2:44–3:10/km"
+    repeat = [s for s in sprint["steps"] if s["kind"] == "repeat"][0]
+    assert repeat["iterations"] == 7
+    assert repeat["duration_sec"] == 7 * (10 + 180)
+    # Rest steps must not inherit the sprint pace fallback.
+    assert sprint["projected_distance_km"] == 4.82
+
+
+def test_strength_workout_normalization():
+    plan = load_plan()
+    strength = [w for w in find_day(plan, "2026-12-01")["workouts"] if w["name"] == "跑前激活1"][0]
+    assert strength["is_strength"] is True
+    assert strength["projected_distance_km"] == 0
+    assert "弓步抬膝" in strength["summary"]
+    assert "3 ×" in strength["summary"]
+
+
+def test_week_stats():
+    plan = load_plan()
+    week = find_week(plan, "2026-12-01")
+    assert week["week_index"] == 5
+    assert week["phase"] == "BUILD"
+    assert week["running_sessions"] == 5
+    assert week["strength_sessions"] == 2
+    assert week["quality_sessions"] == 1
+    assert week["long_runs"] == 1
+    assert week["rest_days"] == 2
+    assert week["running_km"] == 37.12
