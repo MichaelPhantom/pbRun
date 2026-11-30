@@ -159,17 +159,20 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```bash
 cd /home/ubuntu/project/pbRun
-python3 -m pytest .opencode/skills/garmin-coach/tests -q
+python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 33 passed
 ```
+
+同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 60 例）。
 
 覆盖：
 
 | 文件 | 内容 |
 |---|---|
 | `test_model.py` | 配速换算、计划元数据、休息日、基础课、冲刺课、力量课、周统计 |
-| `test_rules.py` | 目标不匹配、灰区、长距离、闸门冲突、力量缺失、恢复三灯、处方 |
+| `test_rules.py` | 目标不匹配、灰区、长距离、闸门冲突、闸门前夜、恢复三灯、处方 |
 | `test_render.py` | 计划/单日/周/日报渲染、缺失日期、计划 vs 实际 |
 | `test_db.py` | 时间窗、负荷/ACWR、PB、最长跑、健康汇总、无库降级 |
+| `test_docs.py` | 文档一致性契约：护栏数字与 16 个冲突代码必须出现在 SKILL.md |
 
 测试不依赖真实 Garmin 会话，也不依赖生产库；fixtures 在 `tests/fixtures/`。
 
