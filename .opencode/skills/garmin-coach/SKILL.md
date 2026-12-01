@@ -112,7 +112,7 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py brief --date 2026-12-01
 | 灯 | 条件（任一） | 处方 |
 |---|---|---|
 | 绿灯 | RHR≤45、睡眠≥7h、BB≥75、HRV BALANCED | 按计划，但跑步仍受心率上限约束 |
-| 黄灯 | RHR 46–47、睡眠 6–7h、BB 65–74、HRV UNBALANCED | 只做恢复跑 4km / HR≤128 / 6:50–7:00/km，或休息 |
+| 黄灯 | RHR 46–47、睡眠 6–7h、近 3 晚 5–6.5h、BB 65–74、HRV UNBALANCED | 只做恢复跑 4km / HR≤128 / 6:50–7:00/km，或休息 |
 | 红灯 | RHR≥48、BB<65、睡眠<5h、近 3 晚<5h、HRV 连续 3 天 LOW | 休息；闸门/质量课顺延 |
 
 晨起决策（没有当日数据时）：
