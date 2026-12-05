@@ -393,9 +393,11 @@ describe('skill 的 total_cycles 语义白名单', () => {
       }
       const r = cov / Math.sqrt(vc * vt);
       const mag = Math.abs(r).toFixed(3).replace('.', '\\.');
-      expect(skill).toMatch(new RegExp(`[-−]${mag}`));
+      // 相关符号会随新力量课翻转：r=+0.047 时写「+0.047」也必须是合法断言。
+      const signed = r < 0 ? `[-−]${mag}` : `\\+?${mag}`;
+      expect(skill).toMatch(new RegExp(signed));
     } else {
-      expect(skill).toMatch(/-0\.088|−0\.088/);
+      expect(skill).toMatch(/0\.047|[-−]0\.088/);
     }
     // 同模板时长翻倍反而更少 —— 这是最直观的反证
     expect(skill).toMatch(/15\.2|28\.1/);
@@ -487,14 +489,14 @@ describe('skill 的「训练负荷」口径（第十八类缺陷）', () => {
 
   /**
    * **年度数字必须区分「2026 全年」与「全历史」** —— 本轮曾把全历史的
-   * 17730 / 19492 误写成「2026 全年」（实际 15337 / 16936）。两个数都
+   * 18670 / 20687 误写成「2026 全年」（实际 16277 / 18131）。两个数都
    * 「看起来像年负荷」，抄错后代码与文档会一致地错，没有任何测试能发现。
    */
-  test('skill 的年度数字必须是 2026 全年 15337/16936（不是全历史 17730/19492）', () => {
-    expect(skill).toMatch(/15337/);
-    expect(skill).toMatch(/16936/);
+  test('skill 的年度数字必须是 2026 全年 16277/18131（不是全历史 18670/20687）', () => {
+    expect(skill).toMatch(/16277/);
+    expect(skill).toMatch(/18131/);
     // 「2026 全年」后面不得跟全历史的数字
-    expect(skill).not.toMatch(/2026\s*全年[^\n]{0,30}17730/);
+    expect(skill).not.toMatch(/2026\s*全年[^\n]{0,30}18670/);
   });
 
   /**
@@ -552,8 +554,8 @@ describe('skill 的「训练负荷」口径（第十八类缺陷）', () => {
    */
   test('skill 必须声明「跑者画像的负荷含力量、跑量只跑步」', () => {
     expect(skill).toMatch(/跑者画像/);
-    expect(skill).toMatch(/17730/);
-    expect(skill).toMatch(/19492/);
+    expect(skill).toMatch(/18670/);
+    expect(skill).toMatch(/20687/);
     // 必须点明「别拿跑量解释含力量的 CTL」
     expect(skill).toMatch(/CTL[^\n]{0,60}力量|力量[^\n]{0,60}CTL/);
   });

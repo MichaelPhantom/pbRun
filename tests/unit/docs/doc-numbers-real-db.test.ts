@@ -377,9 +377,9 @@ describeIfDb('文档里的「真实库」结论必须仍然成立', () => {
       );
       const line = features
         .split('\n')
-        .find((l) => /覆盖 \*\*\d+\/\d+ 段（97\.5%）\*\*/.test(l));
+        .find((l) => /覆盖 \*\*\d+\/\d+ 段（97\.\d%）\*\*/.test(l));
       expect(line).toBeDefined();
-      const m = /(\d+)\/(\d+) 段（97\.5%）/.exec(line!);
+      const m = /(\d+)\/(\d+) 段（97\.\d%）/.exec(line!);
       expect({ n: Number(m![1]), total: Number(m![2]) }).toEqual({
         n: withIntensity,
         total: totalLaps,
