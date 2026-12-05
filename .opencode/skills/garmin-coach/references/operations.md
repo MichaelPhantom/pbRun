@@ -102,7 +102,11 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
   "half_pace_warm_slow_sec": 306,
   "p1_sessions": {
     "2026-12-06": "long_run",
+    "2026-12-07": "strength",
+    "2026-12-08": "easy",
     "2026-12-09": "quality",
+    "2026-12-10": "strength",
+    "2026-12-11": "easy",
     "2026-12-12": "long_run"
   }
 }
@@ -137,10 +141,11 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 | `heat_base_temp_c` / `heat_cap_sec` | `15` / `20` | 温度基准 / 热调整上限 |
 | `strength_per_week` | `2` | 每周完整力量次数 |
 | `cadence_target` | `190` | 步频 |
-| `p1_sessions` | `{}` | P1 周期化覆盖：日期 → `long_run` / `quality` / `rest`；用于 Garmin 未物化或日类型不符的 P1 关键课 |
+| `p1_sessions` | `{}` | P1 周期化覆盖：日期 → `long_run` / `quality` / `easy` / `strength` / `rest`；用于 Garmin 未物化或日类型不符的 P1 关键课 |
 
 `p1_sessions` 是唯一允许覆盖 Garmin 日类型的入口，只钉 P1 关键课（长距离、阈值、
-全休），不要把每节轻松跑都写进去。当前块：12/06 长距离、12/09 阈值 #1、12/12 长距离。
+轻松、力量、全休），不要把每节轻松跑都写进去。当前块：12/06 长距离、12/07 力量、
+12/08 轻松、12/09 阈值 #1、12/10 力量、12/11 轻松、12/12 长距离。
 它和 `references/training-plan.md` 必须同步改；`gc.py brief` 会在 `reasons` 里写明
 “P1 计划把某日定为……”，不会静默替换。
 
@@ -188,10 +193,10 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```bash
 cd /home/ubuntu/project/pbRun
-python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 70 passed
+python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 74 passed
 ```
 
-同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 100 例）。
+同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 104 例）。
 
 覆盖：
 

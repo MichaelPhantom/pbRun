@@ -34,8 +34,9 @@
 周量不足 40km 时先保长距离 16km 下限，再删轻松跑；不要用灰区配速补量。
 
 **代码落地**：`guardrails.p1_sessions` 把 P1 关键日期钉进 `gc.py brief`，当前为
-`12/06 long_run`、`12/09 quality`、`12/12 long_run`。Garmin 只物化两周，且在
-P1 长跑日可能只排基础课；覆盖会在 `reasons` 写明“P1 计划把某日定为……”。
+`12/06 long_run`、`12/07 strength`、`12/08 easy`、`12/09 quality`、`12/10 strength`、
+`12/11 easy`、`12/12 long_run`。Garmin 只物化两周，且在 P1 长跑日可能只排基础课、
+在 P1 轻松日排节奏课；覆盖会在 `reasons` 写明“P1 计划把某日定为……”。
 改本表时必须同步改配置，否则工具会按 Garmin 的日类型走。
 
 ## 3. Base 1 八周计划（2026-12-07 – 2027-01-31）

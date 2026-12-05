@@ -121,9 +121,10 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py equiv --time 46:18 --from 10
 | 计划目标 1:29:30 | 当前半马 PB 1:43:42 | `GOAL_MISMATCH`，目标只作训练参照 |
 | 半马 22°C 还按 4:56/km 起 | 暖天区间 5:01–5:06、全程平均 ≤174 | `gc.py race` 重排；11/01 就是这样慢 6 分钟 |
 
-**P1 周期化覆盖**：`guardrails.p1_sessions` 可把某日钉为 `long_run` / `quality` / `rest`，
-用于 Garmin 只物化两周、或 Garmin 在 P1 长跑日只排基础课的情况。当前块：12/06 长距离、
-12/09 阈值 #1、12/12 长距离。覆盖会在 `reasons` 里写明“P1 计划把某日定为……”，
+**P1 周期化覆盖**：`guardrails.p1_sessions` 可把某日钉为 `long_run` / `quality` /
+`easy` / `strength` / `rest`，用于 Garmin 只物化两周、或 Garmin 在 P1 长跑日只排基础课、
+在 P1 轻松日排了节奏课的情况。当前块：12/06 长距离、12/07 力量、12/08 轻松、12/09 阈值 #1、
+12/10 力量、12/11 轻松、12/12 长距离。覆盖会在 `reasons` 里写明“P1 计划把某日定为……”，
 不静默改课；日期必须与 `references/training-plan.md` 同步。
 
 ## 恢复闸门（G0）
@@ -308,4 +309,4 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py equiv --time 46:18 --from 10
   质量间隔按已完成课计算；恢复非绿灯时完整力量改 10min 激活；同日力量写进跑步处方；
   比赛目标与 Riegel 输入必须为正。
 - 最近验证：2026-12-05，计划 1131268，Garmin CN，CDP 9994；四场比赛逐秒复盘。
-- 测试：`python3 -m pytest .opencode/skills/garmin-coach/tests -q`（70 passed）。
+- 测试：`python3 -m pytest .opencode/skills/garmin-coach/tests -q`（74 passed）。

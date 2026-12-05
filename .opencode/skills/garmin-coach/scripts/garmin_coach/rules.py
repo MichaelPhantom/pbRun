@@ -950,19 +950,48 @@ def build_prescription(
         result["prescription"] = {"type": "rest", "notes": ["不跑、不力量；可 20–30min 步行"]}
         result["reasons"].append("P1 周期化把 %s 定为全休日。" % date_str)
         return result
-    if p1_type == "long_run" and not any(w.get("is_long") for w in running):
-        running.append(
-            {
-                "sport": "running",
-                "name": "P1 长距离",
-                "is_long": True,
-                "is_quality": False,
-                "target_label": "HR≤%d" % guardrails.long_run_hr_cap,
-                "duration_label": "%dkm" % guardrails.long_run_min_km,
-                "projected_distance_km": guardrails.long_run_min_km,
-                "p1_forced": True,
-            }
-        )
+    if p1_type == "strength":
+        # P1 owns the day: a Garmin quality session must not sneak in.
+        running = []
+        if not any(not _is_activation(w) for w in strength):
+            strength.append(
+                {
+                    "sport": "strength_training",
+                    "name": "P1 力量",
+                    "p1_forced": True,
+                }
+            )
+    elif p1_type == "easy":
+        # Keep a real Garmin base run, but drop a quality/long session.
+        running = [w for w in running if not w.get("is_quality") and not w.get("is_long")]
+        if not running:
+            running = [
+                {
+                    "sport": "running",
+                    "name": "P1 轻松跑",
+                    "is_quality": False,
+                    "is_long": False,
+                    "target_label": "HR≤%d" % guardrails.easy_hr_cap,
+                    "duration_label": "40:00",
+                    "projected_distance_km": 6.5,
+                    "p1_forced": True,
+                }
+            ]
+    elif p1_type == "long_run":
+        running = [w for w in running if not w.get("is_quality")]
+        if not any(w.get("is_long") for w in running):
+            running.append(
+                {
+                    "sport": "running",
+                    "name": "P1 长距离",
+                    "is_long": True,
+                    "is_quality": False,
+                    "target_label": "HR≤%d" % guardrails.long_run_hr_cap,
+                    "duration_label": "%dkm" % guardrails.long_run_min_km,
+                    "projected_distance_km": guardrails.long_run_min_km,
+                    "p1_forced": True,
+                }
+            )
     elif p1_type == "quality" and not any(w.get("is_quality") for w in running):
         running.append(
             {
@@ -980,8 +1009,8 @@ def build_prescription(
             }
         )
 
-    # Garmin rest day (a P1 overlay above may have added a running session)
-    if (not workouts or rest) and not running:
+    # Garmin rest day (a P1 overlay above may have added running or strength)
+    if (not workouts or rest) and not running and not strength:
         result["decision"] = "rest"
         result["headline"] = "Garmin 安排休息：今天不跑"
         result["prescription"] = {"type": "rest", "notes": ["可 20–30min 步行或拉伸"]}
@@ -1190,7 +1219,12 @@ def build_prescription(
             result["headline"] = "恢复跑：HR≤%d，%.1fkm 即可" % (result["prescription"]["hr_cap"], distance)
         else:
             result["headline"] = "轻松跑：按 HR≤%d，不追 Garmin 配速" % guardrails.easy_hr_cap
-        result["reasons"].append("Garmin 基础课目标 %s 落在灰区；按 P1 轻松区执行。" % (easy[0].get("target_label") if easy else running[0].get("target_label")))
+        if easy and easy[0].get("p1_forced"):
+            result["reasons"].append(
+                "P1 计划把 %s 定为轻松跑；Garmin 的强度课已让位。" % date_str
+            )
+        else:
+            result["reasons"].append("Garmin 基础课目标 %s 落在灰区；按 P1 轻松区执行。" % (easy[0].get("target_label") if easy else running[0].get("target_label")))
         if any(_is_activation(w) for w in strength):
             result["reasons"].append("Garmin 的跑前激活不计入每周 2 次力量；恢复黄灯时跳过。")
         _add_strength_note(result["prescription"], full_strength, quality=False, recovery_ok=not is_recovery)
@@ -1212,11 +1246,15 @@ def build_prescription(
                 ],
             }
             result["reasons"].append("恢复%s：P1 优先恢复，完整力量不硬顶。" % recovery.get("label", "未到绿灯"))
+            if any(w.get("p1_forced") for w in full):
+                result["reasons"].append("P1 计划把 %s 定为力量日；今天只做 10min 激活。" % date_str)
             result["reasons"].extend(recovery.get("reasons") or [])
             return result
         if full:
             result["decision"] = "strength"
             result["headline"] = "力量课：30–40min，质量课前 48h 不做"
+            if any(w.get("p1_forced") for w in full):
+                result["reasons"].append("P1 计划把 %s 定为力量日；Garmin 的跑步课已让位。" % date_str)
             result["prescription"] = {
                 "type": "strength",
                 "duration_min": 35,
@@ -1231,7 +1269,8 @@ def build_prescription(
                     "与质量课至少间隔 48h；闸门前 48h 只做 30min 或跳过",
                 ],
             }
-            result["reasons"].append("Garmin 安排完整力量课；用 P1 的跑者专项动作替换。")
+            if not any(w.get("p1_forced") for w in full):
+                result["reasons"].append("Garmin 安排完整力量课；用 P1 的跑者专项动作替换。")
             return result
         result["decision"] = "activation"
         result["headline"] = "跑前激活：5–10min 即可，不算力量课"

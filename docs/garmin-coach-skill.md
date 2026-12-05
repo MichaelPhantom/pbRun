@@ -145,7 +145,7 @@ Chrome (CDP 9994)
 
 ```bash
 python3 -m pytest .opencode/skills/garmin-coach/tests -q
-# 70 passed
+# 74 passed
 ```
 
 覆盖：配速换算、休息日、冲刺/力量课归一化、周统计、目标不匹配、灰区、
@@ -287,13 +287,15 @@ v2 落地后做了一次从规则到代码到文档的对抗性复核。共同�
 **根因**：处方引擎按 Garmin 的 `is_long` / `is_quality` 分支，P1 周期化只存在于文档，
 没有进入代码。Garmin 是输入不是权威，但代码里没有覆盖入口。
 
-**修复**：`Guardrails.p1_sessions`（日期 → `long_run` / `quality` / `rest`）在处方层
-注入 P1 关键课；覆盖会在 `reasons` 写明，不静默替换。当前钉了 12/06、12/09、12/12。
+**修复**：`Guardrails.p1_sessions`（日期 → `long_run` / `quality` / `easy` / `strength` /
+`rest`）在处方层注入 P1 关键课；覆盖会在 `reasons` 写明，不静默替换。当前钉了
+12/06–12/12 的关键课（含 12/08 轻松让 Garmin 节奏课让位、12/10 力量让冲刺课让位）。
 覆盖仍走原有的恢复、质量间隔、力量提示分支，不能绕过闸门与 10 天规则。
 长跑日恢复黄灯但睡眠≥6.0h、RHR≤47 → 10km 轻松（HR≤133）；更差 → 4km 恢复或休息。
 
-**防线**：五条测试分别断言长距离覆盖、黄灯 10km/4km 剂量、未物化日的阈值课、
-以及覆盖仍受已完成质量课间隔约束。`p1_sessions` 与 `training-plan.md` 必须同 commit 修改。
+**防线**：九条测试分别断言长距离覆盖、黄灯 10km/4km 剂量、未物化日的阈值课、
+easy/strength 覆盖 Garmin 质量课与休息日、力量日绕过 Garmin 冲刺课，以及覆盖仍受
+已完成质量课间隔约束。`p1_sessions` 与 `training-plan.md` 必须同 commit 修改。
 
 ## 9. 已知边界
 
@@ -312,4 +314,4 @@ v2 落地后做了一次从规则到代码到文档的对抗性复核。共同�
 | 2026-12-01 | 修复休息步骤距离、恢复阈值、PB 容差、DB 回落；补 `GATE_EVE`、`WELLNESS_STALE` |
 | 2026-12-01 | 文档一致性契约（`test_docs.py`），测试 33 例；接入 CI Python 门禁 |
 | 2026-12-05 | v2：四场比赛复盘；LTHR 178–179；半马 4:55–5:00/22°C 5:01–5:06；G0 阈值 RHR 46/49、BB 70/60；G1 137/140/141；质量课 1 次/10 天、4×4/3×4；长距离 16–20km、≤45%；`LONG_RUN_DISTANCE`/`GATE_READINESS`；`gc.py race`/`equiv`；测试 54 例 |
-| 2026-12-05 | v2.1 审计：空指标 `unknown`；G1 前置（睡眠/RHR/疼痛/数据）不满足顺延；质量间隔按已完成课计算并进处方层；恢复非绿灯时完整力量改 10min 激活；同日力量提示；疼痛进 G0；比赛/Riegel 非法输入拒绝；5K 分段表与 `race.py` 契约化；P1 周期化覆盖（`p1_sessions`）；测试 70 例 |
+| 2026-12-05 | v2.1 审计：空指标 `unknown`；G1 前置（睡眠/RHR/疼痛/数据）不满足顺延；质量间隔按已完成课计算并进处方层；恢复非绿灯时完整力量改 10min 激活；同日力量提示；疼痛进 G0；比赛/Riegel 非法输入拒绝；5K 分段表与 `race.py` 契约化；P1 周期化覆盖（`p1_sessions`：long_run/quality/easy/strength/rest）；测试 74 例 |

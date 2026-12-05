@@ -279,6 +279,37 @@ def test_quality_spacing_downgrades_second_session():
     assert any("2026-12-01" in reason for reason in result["reasons"])
 
 
+def test_p1_easy_overrides_garmin_quality():
+    plan = load_plan()
+    g = Guardrails(p1_sessions={"2026-12-03": "easy"})
+    result = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), g), g)
+    assert result["decision"] == "easy_run"
+    assert any("P1 计划" in reason for reason in result["reasons"])
+
+
+def test_p1_strength_overrides_garmin_quality():
+    plan = load_plan()
+    g = Guardrails(p1_sessions={"2026-12-03": "strength"})
+    result = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), g), g)
+    assert result["decision"] == "strength"
+    assert any("P1 计划" in reason for reason in result["reasons"])
+
+
+def test_p1_strength_on_rest_day():
+    plan = load_plan()
+    g = Guardrails(p1_sessions={"2026-12-04": "strength"})
+    result = build_prescription(plan, "2026-12-04", recovery_status(wellness("green"), g), g)
+    assert result["decision"] == "strength"
+
+
+def test_p1_easy_on_rest_day():
+    plan = load_plan()
+    g = Guardrails(p1_sessions={"2026-12-04": "easy"})
+    result = build_prescription(plan, "2026-12-04", recovery_status(wellness("green"), g), g)
+    assert result["decision"] == "easy_run"
+    assert result["prescription"]["distance_km"] == 6.5
+
+
 def test_p1_long_run_overrides_garmin_base():
     plan = load_plan()
     g = Guardrails(p1_sessions={"2026-12-06": "long_run"})
