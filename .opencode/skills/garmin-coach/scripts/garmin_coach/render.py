@@ -18,6 +18,7 @@ from .model import (
     parse_date,
     weekday_cn,
 )
+from .race import format_time
 from .rules import Guardrails, SEVERITY_ORDER
 
 
@@ -354,15 +355,17 @@ def _render_prescription(prescription: Dict[str, Any]) -> str:
     kind = p.get("type")
     lines = []
     if kind == "gate_test":
-        lines.append("**闸门复测**")
+        lines.append("**闸门复测（G1）**")
         lines.append("")
         lines.append(
             _md_table(
                 ["项目", "要求"],
                 [
-                    ["速度", "%.1f km/h" % p.get("speed_kmh", 0)],
+                    ["速度", "%.1f km/h（%s/km）" % (p.get("speed_kmh", 0), _pace(3600.0 / p.get("speed_kmh", 1)))],
                     ["时长", "%d 分钟" % p.get("duration_min", 0)],
-                    ["心率目标", "≤%d bpm（折 22°C）" % p.get("hr_target", 0)],
+                    ["绿灯", "≤%d bpm（折 22°C）" % p.get("hr_target", 0)],
+                    ["黄灯", "%d–%d bpm：只开最低剂量" % (p.get("hr_target", 0) + 1, p.get("hr_amber", 0))],
+                    ["红灯", "≥%d bpm：回轻松区，2–4 周后复测" % (p.get("hr_amber", 0) + 1)],
                 ],
             )
         )
@@ -390,8 +393,8 @@ def _render_prescription(prescription: Dict[str, Any]) -> str:
                 ["项目", "处方"],
                 [
                     ["结构", p.get("structure") or "-"],
-                    ["Garmin 目标", p.get("target_label") or "-"],
-                    ["心率上限", "≤%d bpm" % p.get("hr_cap", 0)],
+                    ["工作总量", "%d min" % p.get("work_min", 0)],
+                    ["工作段心率", "目标 %d / 封顶 %d" % (p.get("hr_target", 0), p.get("hr_cap", 0))],
                     ["步频", p.get("cadence") or "-"],
                 ],
             )
@@ -420,6 +423,70 @@ def _render_prescription(prescription: Dict[str, Any]) -> str:
     else:
         lines.append(str(p))
     return "\n".join(lines)
+
+
+def render_race_plan(plan: Dict[str, Any]) -> str:
+    """Render a race execution card from ``race.race_plan``."""
+    titles = {"half": "半马", "10k": "10km", "5k": "5km"}
+    title = titles.get(plan.get("distance"), plan.get("distance"))
+    lines = ["## %s比赛执行卡（%.0f°C）" % (title, plan.get("temp_c", 0)), ""]
+    lines.append(
+        "- 配速区间：**%s**｜第一公里 ≤%s｜LTHR %.1f｜热调整 %+.1fs/km"
+        % (
+            plan.get("pace_label"),
+            plan.get("first_km_cap_label"),
+            plan.get("lthr", 0),
+            plan.get("heat_delta_sec", 0),
+        )
+    )
+    if plan.get("distance") == "half":
+        lines.append(
+            "- 心率：前半 ≤%d / 全程平均 ≤%d / 最高 ≤%d"
+            % (plan.get("first_half_hr_cap", 0), plan.get("hr_cap", 0), plan.get("max_hr", 0))
+        )
+    else:
+        lines.append(
+            "- 心率：前半 ≤%d / 最高 ≤%d"
+            % (plan.get("first_half_hr_cap", 0), plan.get("max_hr", 0))
+        )
+    lines.append("- %s" % plan.get("heat_note"))
+    if plan.get("goal_sec"):
+        lines.append(
+            "- 目标 %s → 均配 %s%s"
+            % (
+                format_time(plan["goal_sec"]),
+                _pace(plan.get("goal_pace_sec")),
+                "" if plan.get("goal_feasible") is not False else "（快于今天区间，起跑不要追）",
+            )
+        )
+    lines.append("")
+    lines.append("| 分段 | 配速 | HR 上限 | 备注 |")
+    lines.append("|---|---|---|---|")
+    for seg in plan.get("segments") or []:
+        lines.append(
+            "| %s | %s | ≤%d | %s |"
+            % (seg["label"], seg["pace_label"], seg["hr_cap"], seg["note"])
+        )
+    lines.append("")
+
+    if plan.get("fueling"):
+        lines.append("### 补给")
+        lines.append("")
+        for item in plan["fueling"]:
+            lines.append("- " + item)
+        lines.append("")
+
+    if plan.get("abort_rules"):
+        lines.append("### 中止规则")
+        lines.append("")
+        for item in plan["abort_rules"]:
+            lines.append("- " + item)
+        lines.append("")
+
+    for warning in plan.get("warnings") or []:
+        lines.append("> ⚠️ %s" % warning)
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def render_week_vs_actual(plan: Dict[str, Any], week: Dict[str, Any], activities: List[Dict[str, Any]]) -> str:

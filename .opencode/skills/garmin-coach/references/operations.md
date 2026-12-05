@@ -88,13 +88,18 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```json
 {
-  "gate_test_date": "2027-02-07",
+  "gate_test_date": "2026-12-19",
+  "gate_test_hr_target": 137,
+  "gate_test_hr_amber": 140,
   "monthly_volume_cap_km": 200,
   "weekly_volume_cap_km": 46,
-  "easy_hr_cap": 133,
-  "long_run_hr_cap": 146,
+  "long_run_share_max": 0.45,
+  "threshold_hr_target": 178,
   "threshold_hr_cap": 182,
-  "half_hr_cap": 178
+  "lthr": 178.5,
+  "half_hr_cap": 174,
+  "half_pace_warm_fast_sec": 301,
+  "half_pace_warm_slow_sec": 306
 }
 ```
 
@@ -102,24 +107,29 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `gate_test_date` | `2026-12-03` | 闸门日期；测完必须改成下一次 |
-| `gate_test_hr_target` | `134` | 闸门心率目标 |
+| `gate_test_date` | `2026-12-19` | 闸门日期；测完必须改成下一次 |
+| `gate_test_hr_target` / `gate_test_hr_amber` | `137` / `140` | 折 22°C 绿灯上限 / 黄灯上限 |
 | `gate_test_speed_kmh` / `gate_test_duration_min` | `10.0` / `30` | 闸门速度与时长 |
+| `gate_quality_buffer_hours` / `gate_strength_buffer_hours` | `72` / `48` | 闸门前质量课 / 完整力量间隔 |
 | `monthly_volume_cap_km` | `200` | 月跑量硬上限 |
 | `weekly_volume_cap_km` | `46` | 周跑量上限（200/4.33） |
-| `long_run_share_max` | `0.35` | 长距离 ≤35% 周量 |
+| `long_run_share_max` | `0.45` | 长距离 ≤45% 周量 |
+| `long_run_min_km` / `long_run_max_km` | `16` / `20` | 长距离距离区间 |
 | `easy_pace_fast_sec` / `easy_pace_slow_sec` | `395` / `405` | 轻松区 6:35–6:45 |
 | `recovery_pace_fast_sec` / `recovery_pace_slow_sec` | `410` / `420` | 恢复区 6:50–7:00 |
 | `easy_hr_cap` / `recovery_hr_cap` | `133` / `128` | 轻松/恢复心率 |
-| `rhr_green` / `rhr_red` | `45` / `48` | 晨起 RHR 绿/红线 |
-| `bb_green` / `bb_red` | `75` / `65` | Body Battery 绿/红线 |
+| `rhr_green` / `rhr_red` | `46` / `49` | 晨起 RHR 绿/红线 |
+| `bb_green` / `bb_red` | `70` / `60` | Body Battery 绿/红线 |
+| `sleep_green_hours` / `sleep_red_hours` | `6.5` / `5.5` | 昨晚睡眠绿/红线 |
 | `long_run_hr_cap` | `146` | 长距离心率 |
-| `threshold_hr_cap` | `182` | 4×4min 心率上限 |
-| `quality_interval_hr_floor` / `quality_continuous_hr_cap` | `175` / `178` | 间歇下限 / 连续块上限 |
-| `lthr` | `181.65` | 实测乳酸稳态心率 |
-| `half_hr_cap` | `178` | 半马比赛心率上限 |
-| `half_pace_cool_*` / `half_pace_warm_*` | `295/300`、`305/310` | 半马 ≤15°C / ≥22°C 配速 |
-| `heat_hr_per_10c` | `3.6` | 每 +10°C 的心率代价 |
+| `threshold_hr_target` / `threshold_hr_cap` | `178` / `182` | 阈值目标 / 封顶 |
+| `quality_spacing_days` | `10` | 两次质量课最小间隔 |
+| `quality_work_min` / `quality_reduced_work_min` | `16` / `12` | 全量 4×4 / 黄灯 3×4 |
+| `lthr` | `178.5` | 实测乳酸稳态心率（178–179） |
+| `half_hr_cap` / `half_first_half_hr_cap` / `half_max_hr` | `174` / `176` / `182` | 半马全程平均 / 前半 / 最高 |
+| `half_pace_cool_*` / `half_pace_warm_*` | `295/300`、`301/306` | 半马 ≤15°C / ≥22°C 配速 |
+| `heat_half_sec_per_c` / `heat_10k_sec_per_c` / `heat_5k_sec_per_c` | `0.8` / `0.6` / `0.5` | 每 +1°C 的配速代价 |
+| `heat_base_temp_c` / `heat_cap_sec` | `15` / `20` | 温度基准 / 热调整上限 |
 | `strength_per_week` | `2` | 每周完整力量次数 |
 | `cadence_target` | `190` | 步频 |
 
@@ -167,7 +177,7 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```bash
 cd /home/ubuntu/project/pbRun
-python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 49 passed
+python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 54 passed
 ```
 
 同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 63 例）。
@@ -177,10 +187,11 @@ python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 49 passed
 | 文件 | 内容 |
 |---|---|
 | `test_model.py` | 配速换算、计划元数据、休息日、基础课、冲刺课、力量课、周统计 |
-| `test_rules.py` | 目标不匹配、灰区、长距离、闸门冲突、闸门前夜、恢复三灯、处方 |
+| `test_rules.py` | 目标不匹配、灰区、长距离距离/配速、闸门冲突、GATE_READINESS、恢复三灯、质量剂量、处方 |
 | `test_render.py` | 计划/单日/周/日报渲染、缺失日期、计划 vs 实际 |
+| `test_race.py` | 半马/10K/5K 热调整、Riegel、配速分段、目标可行性 |
 | `test_db.py` | 时间窗、负荷/ACWR、PB、最长跑、健康汇总、无库降级 |
-| `test_docs.py` | 文档一致性契约：护栏数字与 16 个冲突代码必须出现在 SKILL.md |
+| `test_docs.py` | 文档一致性契约：护栏数字与 19 个冲突代码必须出现在 SKILL.md |
 
 测试不依赖真实 Garmin 会话，也不依赖生产库；fixtures 在 `tests/fixtures/`。
 

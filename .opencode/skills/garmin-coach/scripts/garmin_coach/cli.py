@@ -26,8 +26,8 @@ from .cache import WorkoutCache, cache_dir, read_json, save_snapshot, write_json
 from .cdp import APIError, CDPError, CDPUnavailable, GarminCDP, SessionExpired
 from .db import Database, summarize_wellness
 from .model import find_day, find_week, format_duration, iter_workouts, normalize_plan, parse_date
-from .race import race_plan
-from .render import render_brief, render_day, render_plan, render_week, render_week_vs_actual
+from .race import format_time, race_plan, riegel_equivalent
+from .render import render_brief, render_day, render_plan, render_race_plan, render_week, render_week_vs_actual
 from .rules import Guardrails, build_prescription, detect_conflicts, recovery_status
 
 
@@ -310,40 +310,42 @@ def cmd_race(args: argparse.Namespace) -> int:
     if args.json:
         _print_json(plan)
         return 0
-
-    title = {"half": "半马", "10k": "10km", "5k": "5km"}.get(plan["distance"], plan["distance"])
-    print("## %s比赛计划（%.0f°C）" % (title, plan["temp_c"]))
-    print("")
-    print(
-        "- 配速区间：**%s**｜第一公里 ≤%s｜LTHR %.2f｜HR 上限 ≤%d"
-        % (plan["pace_label"], plan["first_km_cap_label"], plan["lthr"], plan["hr_cap"])
-    )
-    print("- %s" % plan["heat_note"])
-    if plan.get("goal_sec"):
-        print(
-            "- 目标 %s → 均配 %s%s"
-            % (
-                _format_sec(plan["goal_sec"]),
-                _pace_from_sec(plan["goal_pace_sec"]),
-                "" if plan.get("goal_feasible") is not False else "（快于今天区间，起跑不要追）",
-            )
-        )
-    print("")
-    print("| 分段 | 配速 | HR 上限 | 备注 |")
-    print("|---|---|---|---|")
-    for seg in plan["segments"]:
-        print("| %s | %s | ≤%d | %s |" % (seg["label"], seg["pace_label"], seg["hr_cap"], seg["note"]))
-    for warning in plan.get("warnings") or []:
-        print("")
-        print("> ⚠️ %s" % warning)
+    sys.stdout.write(render_race_plan(plan))
     return 0
 
 
-def _format_sec(seconds: int) -> str:
-    seconds = int(round(seconds))
-    if seconds >= 3600:
-        return "%d:%02d:%02d" % (seconds // 3600, (seconds % 3600) // 60, seconds % 60)
-    return "%d:%02d" % (seconds // 60, seconds % 60)
+def cmd_equiv(args: argparse.Namespace) -> int:
+    time_sec = _parse_time(args.time)
+    distances = {"5k": 5.0, "10k": 10.0, "half": 21.0975}
+    from_km = distances[args.from_distance]
+    to_km = distances[args.to_distance]
+    equivalent = riegel_equivalent(time_sec, from_km, to_km)
+    payload = {
+        "from_distance": args.from_distance,
+        "from_time_sec": time_sec,
+        "from_time_label": format_time(time_sec),
+        "from_pace_sec": round(time_sec / from_km, 1),
+        "to_distance": args.to_distance,
+        "to_time_sec": round(equivalent, 1),
+        "to_time_label": format_time(equivalent),
+        "to_pace_sec": round(equivalent / to_km, 1),
+        "exponent": 1.06,
+    }
+    if args.json:
+        _print_json(payload)
+        return 0
+    print(
+        "%s %s → %s %s（均配 %s）"
+        % (
+            args.from_distance,
+            payload["from_time_label"],
+            args.to_distance,
+            payload["to_time_label"],
+            _pace_from_sec(payload["to_pace_sec"]),
+        )
+    )
+    print("Riegel 1.06 只作等效校验，不能直接当比赛配速。")
+    return 0
 
 
 def _pace_from_sec(seconds: float) -> str:
@@ -548,11 +550,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_history)
 
     p = sub.add_parser("race", help="比赛配速/心率执行计划")
-    p.add_argument("--distance", default="half", choices=["half", "10k", "5k"])
+    p.add_argument("--distance", default="half", choices=["half", "hm", "10k", "5k"])
     p.add_argument("--temp", type=float, default=22.0, help="比赛日气温（°C）")
     p.add_argument("--goal", default=None, help="目标时间，如 1:43:00 或 20:00")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_race)
+
+    p = sub.add_parser("equiv", help="Riegel 1.06 等效成绩")
+    p.add_argument("--time", required=True, help="已知成绩，如 46:18")
+    p.add_argument("--from", dest="from_distance", default="10k", choices=["5k", "10k", "half"])
+    p.add_argument("--to", dest="to_distance", default="half", choices=["5k", "10k", "half"])
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_equiv)
 
     return parser
 

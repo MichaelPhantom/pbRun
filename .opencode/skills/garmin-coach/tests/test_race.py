@@ -1,10 +1,15 @@
 import pytest
 
 from garmin_coach.race import (
+    five_k_pace_range,
     five_k_race_plan,
+    format_time,
     half_pace_range,
     half_race_plan,
+    heat_delta,
     race_plan,
+    riegel_equivalent,
+    ten_k_pace_range,
     ten_k_race_plan,
 )
 from garmin_coach.rules import Guardrails
@@ -12,61 +17,113 @@ from garmin_coach.rules import Guardrails
 G = Guardrails()
 
 
-def test_half_pace_cool_and_warm():
+def test_half_pace_cool_warm_and_heat_cap():
     assert half_pace_range(12.0, G) == (295, 300)   # 4:55–5:00
     assert half_pace_range(15.0, G) == (295, 300)
-    assert half_pace_range(22.0, G) == (305, 310)   # 5:05–5:10
+    assert half_pace_range(18.5, G) == (298, 303)
+    assert half_pace_range(22.0, G) == (301, 306)   # 5:01–5:06
     assert half_pace_range(28.0, G) == (305, 310)
+    assert half_pace_range(40.0, G) == (315, 320)   # +20 s/km cap
 
 
-def test_half_pace_interpolates_between_15_and_22():
-    fast, slow = half_pace_range(18.5, G)
-    assert 295 < fast < 305
-    assert 300 < slow < 310
-    assert fast < slow
+def test_warm_anchor_matches_derived_band():
+    assert half_pace_range(22.0, G) == (G.half_pace_warm_fast_sec, G.half_pace_warm_slow_sec)
 
 
-def test_half_plan_first_km_and_negative_split():
-    plan = half_race_plan(22.0, goal_sec=6222, guardrails=G)
-    assert plan["pace_label"] == "5:05–5:10/km"
-    assert plan["first_km_cap_sec"] >= G.half_first_km_cap_sec
-    # The last segment must be faster than the middle segment (negative split).
-    assert plan["segments"][-1]["pace_fast_sec"] < plan["segments"][1]["pace_fast_sec"]
-    # 15 km before the 180+ ceiling.
-    assert plan["segments"][1]["hr_cap"] == 175
-    assert plan["segments"][2]["hr_cap"] == G.half_hr_cap
-    assert plan["segments"][3]["hr_cap"] == 180
-    assert plan["hr_cap"] == G.half_hr_cap
-    assert plan["lthr"] == G.lthr
+def test_ten_k_and_five_k_heat_adjustment():
+    assert ten_k_pace_range(15.0, G) == (275, 280)  # 4:35–4:40
+    assert ten_k_pace_range(22.0, G) == (279, 284)  # +4.2 s/km
+    assert five_k_pace_range(15.0, G) == (250, 258) # 4:10–4:18
+    assert five_k_pace_range(22.0, G) == (254, 262) # +3.5 s/km
 
 
-def test_half_plan_warns_when_goal_is_faster_than_warm_band():
-    plan = half_race_plan(22.0, goal_sec=6180, guardrails=G)  # 1:43:00
+def test_heat_delta_is_linear_and_capped():
+    assert heat_delta(10.0, 0.8) == 0.0
+    assert heat_delta(22.0, 0.8) == pytest.approx(5.6)
+    assert heat_delta(30.0, 0.8) == pytest.approx(12.0)
+    assert heat_delta(50.0, 0.8) == 20.0
+
+
+def test_format_time_and_riegel():
+    assert format_time(6222) == "1:43:42"
+    assert format_time(2778) == "46:18"
+    assert format_time(3600) == "1:00:00"
+    # 10K 46:18 -> half ~1:42:09 with Riegel 1.06.
+    half = riegel_equivalent(2778, 10.0, 21.0975)
+    assert 6120 < half < 6140
+    # half 1:43:42 -> 10K ~46:59.
+    ten = riegel_equivalent(6222, 21.0975, 10.0)
+    assert 2810 < ten < 2830
+
+
+def test_half_plan_22c_matches_v2_decision():
+    plan = half_race_plan(22.0, None, G)
+    assert plan["pace_label"] == "5:01–5:06/km"
+    assert plan["first_km_cap_label"] == "5:09"
+    assert plan["first_half_hr_cap"] == 176
+    assert plan["hr_cap"] == 174
+    assert plan["max_hr"] == 182
+    assert plan["heat_delta_sec"] == pytest.approx(5.6)
+    assert [s["pace_label"] for s in plan["segments"]] == [
+        "5:06–5:09/km",
+        "5:01–5:06/km",
+        "4:56–5:01/km",
+    ]
+    assert [s["hr_cap"] for s in plan["segments"]] == [174, 176, 178]
+    assert plan["fueling"]
+    assert plan["abort_rules"]
+
+
+def test_half_plan_cool_is_4_55_to_5_00():
+    plan = half_race_plan(12.0, None, G)
+    assert plan["pace_label"] == "4:55–5:00/km"
+    assert plan["first_km_cap_label"] == "5:03"
+    assert plan["heat_delta_sec"] == 0.0
+
+
+def test_half_goal_faster_than_warm_band_warns():
+    plan = half_race_plan(22.0, 6120, G)  # 1:42:00
     assert plan["goal_feasible"] is False
-    assert plan["warnings"]
-    assert "5:05–5:10" in plan["warnings"][0]
+    assert any("快于今天区间" in w for w in plan["warnings"])
 
 
-def test_half_plan_heat_note_uses_temperature():
-    warm = half_race_plan(22.0, guardrails=G)
-    cool = half_race_plan(12.0, guardrails=G)
-    assert "5:05–5:10" in warm["heat_note"]
-    assert "4:55–5:00" in cool["heat_note"]
+def test_ten_k_plan_22c_and_goal():
+    plan = ten_k_race_plan(22.0, None, G)
+    assert plan["pace_label"] == "4:39–4:44/km"
+    assert plan["first_km_cap_label"] == "4:49"
+    assert plan["first_half_hr_cap"] == 178
+    assert plan["max_hr"] == 190
+    assert [s["pace_label"] for s in plan["segments"]] == [
+        "4:44–4:49/km",
+        "4:34–4:39/km",
+    ]
+
+    goal = ten_k_race_plan(15.0, 2760, G)  # 46:00
+    assert goal["goal_feasible"] is True
+    assert goal["pace_label"] == "4:35–4:41/km"
+    assert goal["first_km_cap_label"] == "4:46"
 
 
-def test_ten_k_plan_has_first_km_cap_and_ordered_paces():
-    plan = ten_k_race_plan(25.0, goal_sec=2751, guardrails=G)  # 45:51
-    assert plan["first_km_cap_sec"] == G.ten_k_first_km_cap_sec
-    assert plan["segments"][0]["pace_slow_sec"] >= plan["segments"][0]["pace_fast_sec"]
-    assert plan["segments"][-1]["hr_cap"] == 182
-    assert plan["warnings"]
+def test_five_k_plan_22c_and_goal():
+    plan = five_k_race_plan(22.0, 1260, G)  # 21:00
+    assert plan["goal_feasible"] is True
+    assert plan["pace_label"] == "4:14–4:22/km"
+    assert plan["first_km_cap_label"] == "4:26"
+    assert plan["first_half_hr_cap"] == 184
+    assert plan["max_hr"] == 192
+    assert [s["pace_label"] for s in plan["segments"]] == [
+        "4:21–4:26/km",
+        "4:14–4:18/km",
+        "4:10–4:14/km",
+    ]
+
+    no_goal = five_k_race_plan(22.0, None, G)
+    assert any("未指定目标" in w for w in no_goal["warnings"])
 
 
-def test_five_k_plan_and_dispatch():
-    plan = five_k_race_plan(22.0, goal_sec=1200, guardrails=G)
-    assert plan["distance"] == "5k"
-    assert plan["first_km_cap_sec"] > plan["goal_pace_sec"]
-    assert race_plan("half", 22.0, None, G)["distance"] == "half"
-    assert race_plan("10k", 22.0, None, G)["distance"] == "10k"
+def test_race_plan_dispatch():
+    assert race_plan("hm", 22.0, None, G)["distance"] == "half"
+    assert race_plan("10km", 22.0, None, G)["distance"] == "10k"
+    assert race_plan("5km", 22.0, None, G)["distance"] == "5k"
     with pytest.raises(ValueError):
         race_plan("marathon", 22.0, None, G)

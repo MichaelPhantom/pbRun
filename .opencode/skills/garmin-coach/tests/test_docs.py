@@ -18,8 +18,10 @@ CONFLICT_CODES = [
     "GOAL_MISMATCH",
     "BASE_PACE_TOO_FAST",
     "LONG_RUN_TOO_FAST",
+    "LONG_RUN_DISTANCE",
     "GATE_CONFLICT",
     "GATE_EVE",
+    "GATE_READINESS",
     "RECOVERY_RED",
     "RECOVERY_AMBER",
     "QUALITY_DENSITY",
@@ -77,19 +79,21 @@ def test_guardrails_reference_matches_code():
     assert "%.1f km/h" % guardrails.gate_test_speed_kmh in GUARDRAILS_DOC
     # Race-derived gates must stay in sync with code.
     assert "≤%d" % guardrails.half_hr_cap in GUARDRAILS_DOC
-    assert "%.2f" % guardrails.lthr in GUARDRAILS_DOC
+    assert "%.1f" % guardrails.lthr in GUARDRAILS_DOC
     assert "%s–%s/km" % (
         pace(guardrails.half_pace_warm_fast_sec),
         pace(guardrails.half_pace_warm_slow_sec),
     ) in GUARDRAILS_DOC
     assert "%.0fkm/周" % guardrails.weekly_volume_cap_km in GUARDRAILS_DOC or "44–46km" in GUARDRAILS_DOC
     assert "%.0f%%" % (guardrails.long_run_share_max * 100) in GUARDRAILS_DOC
+    assert "16–20km" in GUARDRAILS_DOC
 
 
 def test_skill_documents_race_command_and_half_cap():
     assert "gc.py race" in SKILL
     assert "≤%d" % Guardrails().half_hr_cap in SKILL
-    assert "5:05–5:10" in SKILL
+    assert "5:01–5:06" in SKILL
+    assert "gc.py equiv" in SKILL
 
 
 def test_every_conflict_code_is_documented():

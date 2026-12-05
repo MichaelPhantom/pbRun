@@ -13,7 +13,7 @@ from garmin_coach.rules import (
 )
 
 TODAY = dt.date(2026, 12, 1)
-PB = {"duration_sec": 6189, "time_label": "1:43:09", "date": "2026-11-01"}
+PB = {"duration_sec": 6222, "time_label": "1:43:42", "date": "2026-03-15"}
 
 
 def load_plan():
@@ -59,11 +59,11 @@ def wellness(level):
     return summarize_wellness(rows)
 
 
-def conflicts_for(level="green"):
+def conflicts_for(level="green", **guardrail_overrides):
     return detect_conflicts(
         load_plan(),
         wellness(level),
-        Guardrails(),
+        Guardrails(**guardrail_overrides),
         current_half_pb=PB,
         today=TODAY,
     )
@@ -78,7 +78,7 @@ def test_goal_mismatch_is_critical():
     assert len(goal) == 1
     assert goal[0]["severity"] == "critical"
     assert "1:29:30" in goal[0]["detail"]
-    assert "1:43:09" in goal[0]["detail"]
+    assert "1:43:42" in goal[0]["detail"]
 
 
 def test_base_pace_and_long_run_are_flagged():
@@ -90,9 +90,15 @@ def test_base_pace_and_long_run_are_flagged():
     assert long_run[0]["date"] == "2026-12-05"
     assert long_run[0]["severity"] == "critical"
 
+    distance = [c for c in conflicts if c["code"] == "LONG_RUN_DISTANCE"]
+    assert len(distance) == 1
+    assert distance[0]["date"] == "2026-12-05"
+    assert "10.9km" in distance[0]["detail"]
+    assert "16–20km" in distance[0]["recommendation"]
+
 
 def test_gate_conflict_blocks_sprint_on_gate_day():
-    gate = [c for c in conflicts_for() if c["code"] == "GATE_CONFLICT"]
+    gate = [c for c in conflicts_for(gate_test_date="2026-12-03") if c["code"] == "GATE_CONFLICT"]
     assert len(gate) == 1
     assert gate[0]["date"] == "2026-12-03"
     assert gate[0]["severity"] == "critical"
@@ -102,10 +108,18 @@ def test_strength_missing_and_grey_zone_volume():
     conflicts = conflicts_for()
     assert "STRENGTH_MISSING" in codes(conflicts)
     assert "GREY_ZONE_VOLUME" in codes(conflicts)
-    assert "GATE_EVE" in codes(conflicts)
-    # 37.12 km this week is under the 50 km weekly cap and ~161 km/month.
+    # Default gate is 12/19; a 12/01 brief must not invent gate conflicts.
+    assert "GATE_EVE" not in codes(conflicts)
+    # 37.12 km this week is under the 46 km weekly cap and ~161 km/month.
     assert "WEEKLY_VOLUME" not in codes(conflicts)
     assert "MONTHLY_VOLUME" not in codes(conflicts)
+
+
+def test_gate_readiness_before_gate():
+    conflicts = conflicts_for(level="amber", gate_test_date="2026-12-05")
+    ready = [c for c in conflicts if c["code"] == "GATE_READINESS"]
+    assert len(ready) == 1
+    assert "还有 4 天" in ready[0]["detail"]
 
 
 def test_recovery_levels():
@@ -142,19 +156,15 @@ def test_prescription_normal_base_is_6km():
     plan = load_plan()
     recovery = recovery_status(wellness("green"), Guardrails())
     result = build_prescription(plan, "2026-12-02", recovery, Guardrails())
-    # 12/02 is a gate eve in the default guardrails, so it must be rest.
-    assert result["decision"] == "rest"
-
-    guardrails = Guardrails(gate_test_date="2027-02-07")
-    result = build_prescription(plan, "2026-12-02", recovery, guardrails)
     assert result["decision"] == "easy_run"
     assert result["prescription"]["distance_km"] == 6.3
 
 
 def test_gate_eve_is_full_rest():
     plan = load_plan()
-    recovery = recovery_status(wellness("green"), Guardrails())
-    result = build_prescription(plan, "2026-12-02", recovery, Guardrails())
+    gate = Guardrails(gate_test_date="2026-12-03")
+    recovery = recovery_status(wellness("green"), gate)
+    result = build_prescription(plan, "2026-12-02", recovery, gate)
     assert result["decision"] == "rest"
     assert "闸门前一天" in result["headline"]
     assert any("10.0km/h" in note for note in result["prescription"]["notes"])
@@ -162,14 +172,15 @@ def test_gate_eve_is_full_rest():
 
 def test_prescription_gate_wins_over_sprint():
     plan = load_plan()
-    amber = recovery_status(wellness("amber"), Guardrails())
-    result = build_prescription(plan, "2026-12-03", amber, Guardrails())
+    gate = Guardrails(gate_test_date="2026-12-03")
+    amber = recovery_status(wellness("amber"), gate)
+    result = build_prescription(plan, "2026-12-03", amber, gate)
     assert result["decision"] == "gate_test"
     assert result["prescription"]["type"] == "gate_test"
     assert any("顺延" in note for note in result["prescription"]["notes"])
 
-    red = recovery_status(wellness("red"), Guardrails())
-    postponed = build_prescription(plan, "2026-12-03", red, Guardrails())
+    red = recovery_status(wellness("red"), gate)
+    postponed = build_prescription(plan, "2026-12-03", red, gate)
     assert postponed["decision"] == "postpone_gate"
 
 
@@ -218,7 +229,9 @@ def test_quality_prescription_full_and_reduced():
     reduced = build_prescription(plan, "2026-12-03", recovery_status(wellness("amber"), g), g)
     assert reduced["decision"] == "quality_reduced"
     assert reduced["prescription"]["hr_cap"] == 178
-    assert "20min" in reduced["prescription"]["structure"]
+    assert reduced["prescription"]["hr_target"] == 178
+    assert reduced["prescription"]["work_min"] == 12
+    assert "3×4min" in reduced["prescription"]["structure"]
 
 
 def test_quality_prescription_skips_on_short_sleep():
@@ -231,18 +244,22 @@ def test_quality_prescription_skips_on_short_sleep():
 
 def test_gate_still_wins_over_quality():
     plan = load_plan()
-    result = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), Guardrails()), Guardrails())
+    gate = Guardrails(gate_test_date="2026-12-03")
+    result = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), gate), gate)
     assert result["decision"] == "gate_test"
 
 
-def test_gate_prescription_has_tiers():
+def test_gate_prescription_v2_thresholds():
     plan = load_plan()
-    result = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), Guardrails()), Guardrails())
-    tiers = result["prescription"]["tiers"]
-    assert tiers[0]["max_hr"] == 134
-    assert tiers[1]["min_hr"] == 135 and tiers[1]["max_hr"] == 137
-    assert tiers[-1]["min_hr"] == 141
-    assert any("135–137" in note for note in result["prescription"]["notes"])
+    gate = Guardrails(gate_test_date="2026-12-03")
+    result = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), gate), gate)
+    prescription = result["prescription"]
+    assert prescription["hr_target"] == 137
+    assert prescription["hr_amber"] == 140
+    assert prescription["speed_kmh"] == 10.0
+    assert prescription["duration_min"] == 30
+    assert any("≤137" in note for note in prescription["notes"])
+    assert any("≥141" in note for note in prescription["notes"])
 
 
 def test_long_run_share_cap():
@@ -254,10 +271,12 @@ def test_long_run_share_cap():
         recovery,
         Guardrails(),
         recent_longest_km=15.33,
-        recent_weekly_km=37.12,
+        recent_weekly_km=30.0,
     )
-    assert result["prescription"]["distance_km"] == 13.0
-    assert any("35%" in note for note in result["prescription"]["notes"])
+    assert result["prescription"]["distance_km"] == 16.0
+    notes = result["prescription"]["notes"]
+    assert any("45%" in note for note in notes)
+    assert any("下限" in note for note in notes)
 
 
 def test_long_run_share_conflict():
@@ -267,11 +286,12 @@ def test_long_run_share_conflict():
         Guardrails(),
         current_half_pb=PB,
         today=TODAY,
-        recent_longest_km=15.33,
+        recent_longest_km=21.0,
     )
     hits = [c for c in conflicts if c["code"] == "LONG_RUN_SHARE"]
     assert len(hits) == 1
-    assert "43%" in hits[0]["detail"]
+    assert "54%" in hits[0]["detail"]
+    assert "45%" in hits[0]["detail"]
 
 
 def test_weekly_cap_is_46():
