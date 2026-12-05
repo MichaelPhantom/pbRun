@@ -90,9 +90,11 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 {
   "gate_test_date": "2027-02-07",
   "monthly_volume_cap_km": 200,
+  "weekly_volume_cap_km": 46,
   "easy_hr_cap": 133,
   "long_run_hr_cap": 146,
-  "threshold_hr_cap": 182
+  "threshold_hr_cap": 182,
+  "half_hr_cap": 178
 }
 ```
 
@@ -104,14 +106,20 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 | `gate_test_hr_target` | `134` | 闸门心率目标 |
 | `gate_test_speed_kmh` / `gate_test_duration_min` | `10.0` / `30` | 闸门速度与时长 |
 | `monthly_volume_cap_km` | `200` | 月跑量硬上限 |
-| `weekly_volume_cap_km` | `50` | 周跑量上限 |
+| `weekly_volume_cap_km` | `46` | 周跑量上限（200/4.33） |
+| `long_run_share_max` | `0.35` | 长距离 ≤35% 周量 |
 | `easy_pace_fast_sec` / `easy_pace_slow_sec` | `395` / `405` | 轻松区 6:35–6:45 |
 | `recovery_pace_fast_sec` / `recovery_pace_slow_sec` | `410` / `420` | 恢复区 6:50–7:00 |
 | `easy_hr_cap` / `recovery_hr_cap` | `133` / `128` | 轻松/恢复心率 |
 | `rhr_green` / `rhr_red` | `45` / `48` | 晨起 RHR 绿/红线 |
 | `bb_green` / `bb_red` | `75` / `65` | Body Battery 绿/红线 |
 | `long_run_hr_cap` | `146` | 长距离心率 |
-| `threshold_hr_cap` | `182` | 阈值课心率 |
+| `threshold_hr_cap` | `182` | 4×4min 心率上限 |
+| `quality_interval_hr_floor` / `quality_continuous_hr_cap` | `175` / `178` | 间歇下限 / 连续块上限 |
+| `lthr` | `181.65` | 实测乳酸稳态心率 |
+| `half_hr_cap` | `178` | 半马比赛心率上限 |
+| `half_pace_cool_*` / `half_pace_warm_*` | `295/300`、`305/310` | 半马 ≤15°C / ≥22°C 配速 |
+| `heat_hr_per_10c` | `3.6` | 每 +10°C 的心率代价 |
 | `strength_per_week` | `2` | 每周完整力量次数 |
 | `cadence_target` | `190` | 步频 |
 
@@ -159,7 +167,7 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```bash
 cd /home/ubuntu/project/pbRun
-python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 33 passed
+python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 49 passed
 ```
 
 同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 63 例）。

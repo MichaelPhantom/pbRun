@@ -9,7 +9,7 @@ Garmin 的自适应半马计划按**配速**排课，目标是 1:29:30；pbRun �
 **心率**执行，目标是先把 10km/h 心率压到 ≤134。两者每天都在冲突：
 
 - Garmin 基础课 `5:19–6:00/km`，对这位运动员是灰区，P1 轻松区是 `6:35–6:45/km`；
-- Garmin 长距离只排 62min（约 11km），P1 要求 15–18km；
+- Garmin 长距离只排 62min（约 11km），P1 要求 14–16.1km（≤35% 周量）；
 - Garmin 会把冲刺课排在闸门复测日；
 - 自适应计划每天可能改课，且只物化当前周 + 下一周。
 
@@ -57,7 +57,8 @@ Chrome (CDP 9994)
 | `cdp.py` | 自包含 CDP 客户端（不依赖 cft 的 `cdp_client.py`） |
 | `api.py` | 端点封装、active plan 选择、workout 详情缓存 |
 | `model.py` | 计划/课表归一化、配速换算、距离估算 |
-| `rules.py` | 冲突检测、恢复判定、处方生成 |
+| `rules.py` | 冲突检测、恢复判定、质量剂量、处方生成 |
+| `race.py` | 三场比赛导出的配速/心率执行计划（`gc.py race`） |
 | `render.py` | 日报/单日/周/计划渲染 |
 | `db.py` | 只读 SQLite：wellness、负荷、PB、最长跑 |
 | `cache.py` | 缓存与每日快照 |
@@ -69,10 +70,10 @@ Chrome (CDP 9994)
 |---|---|---|
 | 1 | 恢复红灯（RHR≥48 / BB<65 / 睡眠<5h / HRV 连续 LOW） | 休息，闸门与质量课顺延 |
 | 2 | 闸门复测日（含前一天） | 闸门优先；前 48h 无强度、无完整力量 |
-| 3 | P1 心率上限 | 轻松 ≤133、恢复 ≤128、长距离 ≤146、阈值 ≤182 |
-| 4 | 质量课密度 | 每周最多 1 次 |
+| 3 | P1 心率上限 | 轻松 ≤133、恢复 ≤128、长距离 ≤146、阈值 175–182、半马比赛 ≤178 |
+| 4 | 质量课剂量 | 每 7–10 天 1 次；全量 4×4min、减量 20min、红灯跳过 |
 | 5 | 力量 | 每周 2 次；质量课前 48h 不做；跑前激活不算 |
-| 6 | 跑量 | 月 ≤200km、周 ≤50km；超出先删基础课 |
+| 6 | 跑量 | 月 ≤200km、周 44–46km；长距离 ≤35% 周量 |
 | 7 | Garmin 配速/目标 | 只作参照 |
 
 恢复三灯（用最近一条 `daily_wellness`，日报标数据日期）：
@@ -83,12 +84,26 @@ Chrome (CDP 9994)
 | 黄灯 | RHR 46–47、睡眠 6–7h、BB 65–74、HRV UNBALANCED | 4km / HR≤128 / 6:50–7:00 |
 | 红灯 | RHR≥48、BB<65、睡眠<5h、近 3 晚<5h、HRV 连续 3 天 LOW | 休息 |
 
-冲突代码：`GOAL_MISMATCH`、`BASE_PACE_TOO_FAST`、`LONG_RUN_TOO_FAST`、
+冲突代码：`GOAL_MISMATCH`、`BASE_PACE_TOO_FAST`、`LONG_RUN_TOO_FAST`、`LONG_RUN_SHARE`、
 `GATE_CONFLICT`、`GATE_EVE`、`RECOVERY_RED/AMBER`、`QUALITY_DENSITY`、
 `GREY_ZONE_VOLUME`、`WEEKLY_VOLUME`、`MONTHLY_VOLUME`、`STRENGTH_MISSING`、
 `STRENGTH_SPACING`、`WELLNESS_STALE`、`PACE_TARGET_NOT_HR`、`PLAN_MATERIALIZATION`。
 
 完整规则见 `.opencode/skills/garmin-coach/references/coaching-guardrails.md`。
+
+### 4.1 比赛执行（2026-12-05 起）
+
+三场比赛的逐秒复盘导出四条硬规则：
+
+| 规则 | 值 | 依据 |
+|---|---|---|
+| LTHR | 181.65（cap 182） | 11/10 9min 稳态；10km 最后20min；11/01 最佳20min |
+| 半马 HR 上限 | 178 | PB 全程 ≤178；11/01 180+ 占 39% 后崩 |
+| 半马配速 | ≤15°C 4:55–5:00；≥22°C 5:05–5:10 | 03/15 4:54 @12°C；11/01 4:56 @22°C |
+| 第一公里 | 半马 ≤5:15；10km ≤5:10 | 两场 PB 第一公里都最慢 |
+
+`gc.py race --distance half --temp 22 --goal 1:43:00` 输出分段配速与 HR 上限；
+暖天不要把 12°C 的 PB 配速直接搬过来。
 
 ## 5. 数据口径
 
@@ -127,11 +142,12 @@ Chrome (CDP 9994)
 
 ```bash
 python3 -m pytest .opencode/skills/garmin-coach/tests -q
-# 33 passed
+# 49 passed
 ```
 
 覆盖：配速换算、休息日、冲刺/力量课归一化、周统计、目标不匹配、灰区、
-闸门冲突/闸门前夜、恢复三灯、处方分支、渲染、数据库时间窗与降级，
+闸门冲突/闸门前夜、恢复三灯、质量剂量（全量/减量/跳过）、长距离占比、
+比赛配速计划（`race.py`）、处方分支、渲染、数据库时间窗与降级，
 以及**文档一致性契约**（`test_docs.py` 把护栏数字和冲突代码钉进断言）。
 fixtures 是 2026-12-01 的真实响应，不依赖 Garmin 会话与生产库。
 

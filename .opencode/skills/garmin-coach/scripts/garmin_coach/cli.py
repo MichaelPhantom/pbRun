@@ -26,6 +26,7 @@ from .cache import WorkoutCache, cache_dir, read_json, save_snapshot, write_json
 from .cdp import APIError, CDPError, CDPUnavailable, GarminCDP, SessionExpired
 from .db import Database, summarize_wellness
 from .model import find_day, find_week, format_duration, iter_workouts, normalize_plan, parse_date
+from .race import race_plan
 from .render import render_brief, render_day, render_plan, render_week, render_week_vs_actual
 from .rules import Guardrails, build_prescription, detect_conflicts, recovery_status
 
@@ -211,7 +212,26 @@ def cmd_brief(args: argparse.Namespace) -> int:
     db.close()
 
     recovery = recovery_status(wellness, guardrails)
-    conflicts = detect_conflicts(plan, wellness, guardrails, current_half_pb=half_pb, today=today)
+    week = find_week(plan, date_str) or {}
+    recent_weekly = None
+    if load.get("available"):
+        # A single cutback week must not collapse the long-run cap; use the
+        # larger of the acute week, the 28-day weekly average and the plan's
+        # own projected week so the conflict and the prescription agree.
+        recent_weekly = max(
+            float(load.get("running_km_7d") or 0.0),
+            float(load.get("running_km_28d") or 0.0) / 4.0,
+        ) or None
+    if week.get("running_km"):
+        recent_weekly = max(recent_weekly or 0.0, float(week.get("running_km") or 0.0))
+    conflicts = detect_conflicts(
+        plan,
+        wellness,
+        guardrails,
+        current_half_pb=half_pb,
+        today=today,
+        recent_longest_km=recent_longest,
+    )
     actual_today = [a for a in activities if str(a.get("start_time_local") or "")[:10] == date_str]
     prescription = build_prescription(
         plan,
@@ -220,8 +240,8 @@ def cmd_brief(args: argparse.Namespace) -> int:
         guardrails,
         actual_activities=actual_today,
         recent_longest_km=recent_longest,
+        recent_weekly_km=recent_weekly,
     )
-    week = find_week(plan, date_str) or {}
 
     brief = {
         "date": date_str,
@@ -235,6 +255,7 @@ def cmd_brief(args: argparse.Namespace) -> int:
         "half_pb": half_pb,
         "vo2max": vo2max,
         "recent_longest_km": recent_longest,
+        "recent_weekly_km": recent_weekly,
         "conflicts": conflicts,
         "prescription": prescription,
         "plan_age_hours": _plan_age_hours(plan),
@@ -268,6 +289,66 @@ def cmd_diff(args: argparse.Namespace) -> int:
     print("")
     print(render_week_vs_actual(plan, week or {}, activities))
     return 0
+
+
+# ----------------------------------------------------------------------- race
+def _parse_time(value: str) -> int:
+    parts = str(value).strip().split(":")
+    try:
+        if len(parts) == 3:
+            return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+        if len(parts) == 2:
+            return int(parts[0]) * 60 + int(parts[1])
+        return int(float(parts[0]))
+    except (TypeError, ValueError):
+        raise SystemExit("无法解析目标时间: %s（用 1:43:00 或 20:00）" % value)
+
+
+def cmd_race(args: argparse.Namespace) -> int:
+    goal = _parse_time(args.goal) if args.goal else None
+    plan = race_plan(args.distance, args.temp, goal)
+    if args.json:
+        _print_json(plan)
+        return 0
+
+    title = {"half": "半马", "10k": "10km", "5k": "5km"}.get(plan["distance"], plan["distance"])
+    print("## %s比赛计划（%.0f°C）" % (title, plan["temp_c"]))
+    print("")
+    print(
+        "- 配速区间：**%s**｜第一公里 ≤%s｜LTHR %.2f｜HR 上限 ≤%d"
+        % (plan["pace_label"], plan["first_km_cap_label"], plan["lthr"], plan["hr_cap"])
+    )
+    print("- %s" % plan["heat_note"])
+    if plan.get("goal_sec"):
+        print(
+            "- 目标 %s → 均配 %s%s"
+            % (
+                _format_sec(plan["goal_sec"]),
+                _pace_from_sec(plan["goal_pace_sec"]),
+                "" if plan.get("goal_feasible") is not False else "（快于今天区间，起跑不要追）",
+            )
+        )
+    print("")
+    print("| 分段 | 配速 | HR 上限 | 备注 |")
+    print("|---|---|---|---|")
+    for seg in plan["segments"]:
+        print("| %s | %s | ≤%d | %s |" % (seg["label"], seg["pace_label"], seg["hr_cap"], seg["note"]))
+    for warning in plan.get("warnings") or []:
+        print("")
+        print("> ⚠️ %s" % warning)
+    return 0
+
+
+def _format_sec(seconds: int) -> str:
+    seconds = int(round(seconds))
+    if seconds >= 3600:
+        return "%d:%02d:%02d" % (seconds // 3600, (seconds % 3600) // 60, seconds % 60)
+    return "%d:%02d" % (seconds // 60, seconds % 60)
+
+
+def _pace_from_sec(seconds: float) -> str:
+    seconds = int(round(seconds))
+    return "%d:%02d/km" % (seconds // 60, seconds % 60)
 
 
 # --------------------------------------------------------------------- doctor
@@ -465,6 +546,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--diff", action="store_true", help="对比最近两个快照")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_history)
+
+    p = sub.add_parser("race", help="比赛配速/心率执行计划")
+    p.add_argument("--distance", default="half", choices=["half", "10k", "5k"])
+    p.add_argument("--temp", type=float, default=22.0, help="比赛日气温（°C）")
+    p.add_argument("--goal", default=None, help="目标时间，如 1:43:00 或 20:00")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_race)
 
     return parser
 

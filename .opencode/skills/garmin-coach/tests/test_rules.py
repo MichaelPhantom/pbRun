@@ -8,6 +8,7 @@ from garmin_coach.rules import (
     Guardrails,
     build_prescription,
     detect_conflicts,
+    quality_dose,
     recovery_status,
 )
 
@@ -194,3 +195,84 @@ def test_completed_day_short_circuits():
     )
     assert result["decision"] == "completed"
     assert "晨跑" in result["headline"]
+
+
+def test_quality_dose_modes():
+    g = Guardrails()
+    assert quality_dose(recovery_status(wellness("green"), g), g, 7.6, 44)["mode"] == "full"
+    assert quality_dose(recovery_status(wellness("amber"), g), g, 6.3, 46)["mode"] == "reduced"
+    assert quality_dose(recovery_status(wellness("amber"), g), g, 5.5, 46)["mode"] == "skip"
+    assert quality_dose(recovery_status(wellness("amber"), g), g, 6.3, 48)["mode"] == "skip"
+    assert quality_dose(recovery_status(wellness("red"), g), g, 4.6, 49)["mode"] == "skip"
+
+
+def test_quality_prescription_full_and_reduced():
+    plan = load_plan()
+    g = Guardrails(gate_test_date="2027-02-07")  # 12/03 is no longer a gate day
+
+    full = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), g), g)
+    assert full["decision"] == "quality"
+    assert full["prescription"]["hr_cap"] == 182
+    assert "4×4min" in full["prescription"]["structure"]
+
+    reduced = build_prescription(plan, "2026-12-03", recovery_status(wellness("amber"), g), g)
+    assert reduced["decision"] == "quality_reduced"
+    assert reduced["prescription"]["hr_cap"] == 178
+    assert "20min" in reduced["prescription"]["structure"]
+
+
+def test_quality_prescription_skips_on_short_sleep():
+    plan = load_plan()
+    g = Guardrails(gate_test_date="2027-02-07")
+    amber = summarize_wellness([wellness_row("2026-11-30", 46, 5.5, 76)])
+    result = build_prescription(plan, "2026-12-03", recovery_status(amber, g), g)
+    assert result["decision"] == "downgrade"
+
+
+def test_gate_still_wins_over_quality():
+    plan = load_plan()
+    result = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), Guardrails()), Guardrails())
+    assert result["decision"] == "gate_test"
+
+
+def test_gate_prescription_has_tiers():
+    plan = load_plan()
+    result = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), Guardrails()), Guardrails())
+    tiers = result["prescription"]["tiers"]
+    assert tiers[0]["max_hr"] == 134
+    assert tiers[1]["min_hr"] == 135 and tiers[1]["max_hr"] == 137
+    assert tiers[-1]["min_hr"] == 141
+    assert any("135–137" in note for note in result["prescription"]["notes"])
+
+
+def test_long_run_share_cap():
+    plan = load_plan()
+    recovery = recovery_status(wellness("green"), Guardrails())
+    result = build_prescription(
+        plan,
+        "2026-12-05",
+        recovery,
+        Guardrails(),
+        recent_longest_km=15.33,
+        recent_weekly_km=37.12,
+    )
+    assert result["prescription"]["distance_km"] == 13.0
+    assert any("35%" in note for note in result["prescription"]["notes"])
+
+
+def test_long_run_share_conflict():
+    conflicts = detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        Guardrails(),
+        current_half_pb=PB,
+        today=TODAY,
+        recent_longest_km=15.33,
+    )
+    hits = [c for c in conflicts if c["code"] == "LONG_RUN_SHARE"]
+    assert len(hits) == 1
+    assert "43%" in hits[0]["detail"]
+
+
+def test_weekly_cap_is_46():
+    assert Guardrails().weekly_volume_cap_km == 46.0
