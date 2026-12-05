@@ -63,6 +63,10 @@ def riegel_equivalent(
     """
     if from_km <= 0 or to_km <= 0:
         raise ValueError("distances must be positive")
+    if time_sec <= 0:
+        raise ValueError("time must be positive")
+    if exponent <= 0:
+        raise ValueError("exponent must be positive")
     return float(time_sec) * (float(to_km) / float(from_km)) ** float(exponent)
 
 
@@ -98,6 +102,11 @@ def _segment(label: str, fast: float, slow: float, hr_cap: int, note: str = "") 
         "hr_cap": int(hr_cap),
         "note": note,
     }
+
+
+def _validate_goal(goal_sec: Optional[int]) -> None:
+    if goal_sec is not None and float(goal_sec) <= 0:
+        raise ValueError("goal time must be positive")
 
 
 # ------------------------------------------------------------------- fueling
@@ -209,6 +218,7 @@ def half_race_plan(
     guardrails: Optional[Guardrails] = None,
 ) -> Dict[str, Any]:
     g = guardrails or Guardrails()
+    _validate_goal(goal_sec)
     delta = heat_delta(
         temp_c,
         g.heat_half_sec_per_c,
@@ -248,6 +258,12 @@ def half_race_plan(
             warnings.append(
                 "目标均配 %s 快于今天区间 %s；按区间跑，不要用目标配速起跑。"
                 % (_pace(goal_pace), _pace_range(fast, slow))
+            )
+        elif goal_pace > slow + 2:
+            warnings.append(
+                "目标均配 %s 慢于今天区间 %s；比赛卡按能力配速生成。"
+                "若目标是控制完赛，按均配 %s 执行，不要照分段表追快。"
+                % (_pace(goal_pace), _pace_range(fast, slow), _pace(goal_pace))
             )
     if temp_c >= 28.0:
         warnings.append("≥28°C：只建议完赛/训练，不冲 PB；每站补水，HR 优先。")
@@ -302,6 +318,7 @@ def ten_k_race_plan(
     guardrails: Optional[Guardrails] = None,
 ) -> Dict[str, Any]:
     g = guardrails or Guardrails()
+    _validate_goal(goal_sec)
     delta = heat_delta(
         temp_c,
         g.heat_10k_sec_per_c,
@@ -405,6 +422,7 @@ def five_k_race_plan(
     guardrails: Optional[Guardrails] = None,
 ) -> Dict[str, Any]:
     g = guardrails or Guardrails()
+    _validate_goal(goal_sec)
     delta = heat_delta(
         temp_c,
         g.heat_5k_sec_per_c,

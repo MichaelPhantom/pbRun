@@ -19,7 +19,7 @@ threshold budget in the first 10 km of a half marathon.
 from __future__ import annotations
 
 import datetime as _dt
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from .model import find_day, iter_workouts, parse_date
@@ -121,6 +121,13 @@ class Guardrails:
     bb_green: int = 70
     bb_red: int = 60
     hrv_low_days_red: int = 2
+    pain_red: int = 2                      # >2/10 is a stop-running red flag
+
+    # ------------------------------------------------- P1 periodization overlay
+    # Garmin only materializes two weeks and its day type is an input, not the
+    # authority.  Dates pinned here override Garmin: "long_run", "quality",
+    # "rest".  Keep this in sync with references/training-plan.md.
+    p1_sessions: Dict[str, str] = field(default_factory=dict)
 
     # ---------------------------------------------------------- goal realism
     goal_tolerance_sec: int = 300
@@ -164,6 +171,19 @@ def recovery_status(wellness: Optional[Dict[str, Any]], guardrails: Guardrails) 
     reasons = []  # type: List[str]
     red = False
     green = True
+
+    # A row can exist while every metric is still null (watch synced the date
+    # before the sleep/HRV payload).  Treat that as unknown, never as green.
+    if not any(
+        wellness.get(key) is not None
+        for key in ("rhr", "sleep_hours", "sleep_3d_avg", "bb_wake", "hrv_status", "pain", "pain_score")
+    ):
+        return {
+            "level": "unknown",
+            "label": "未知",
+            "reasons": ["健康数据只有日期，RHR/睡眠/HRV/BB 都为空"],
+            "metrics": {},
+        }
 
     rhr = wellness.get("rhr")
     if rhr is not None:
@@ -220,6 +240,22 @@ def recovery_status(wellness: Optional[Dict[str, Any]], guardrails: Guardrails) 
         green = False
         reasons.append("HRV 状态 %s" % hrv_status)
 
+    pain = wellness.get("pain")
+    if pain is None:
+        pain = wellness.get("pain_score")
+    if pain is not None:
+        try:
+            pain = float(pain)
+        except (TypeError, ValueError):
+            pain = None
+        if pain is not None:
+            if pain > guardrails.pain_red:
+                red = True
+                reasons.append("疼痛 %.0f/10 > %d/10" % (pain, guardrails.pain_red))
+            elif pain >= 1:
+                green = False
+                reasons.append("疼痛 %.0f/10（黄灯：跑量 -30%%，不做质量课）" % pain)
+
     if red:
         level = "red"
     elif green:
@@ -238,6 +274,7 @@ def recovery_status(wellness: Optional[Dict[str, Any]], guardrails: Guardrails) 
             "sleep_3d_avg": sleep3,
             "bb_wake": bb,
             "hrv_status": hrv_status,
+            "pain": pain,
         },
     }
 
@@ -418,8 +455,11 @@ def detect_conflicts(
     for workout in iter_workouts(plan):
         if workout.get("sport") == "running" and workout.get("is_quality"):
             q_date = parse_date(workout.get("calendar_date"))
-            if q_date:
-                quality_dates.append((q_date, workout))
+            if not q_date:
+                continue
+            if q_date < today and _is_skipped(workout):
+                continue
+            quality_dates.append((q_date, workout))
     quality_dates.sort(key=lambda item: item[0])
     for (prev_date, prev_w), (cur_date, cur_w) in zip(quality_dates, quality_dates[1:]):
         gap = (cur_date - prev_date).days
@@ -687,6 +727,38 @@ def detect_conflicts(
 
 
 # --------------------------------------------------------------- prescription
+def _is_skipped(workout: Dict[str, Any]) -> bool:
+    """A planned session that was not done must not consume the quality budget."""
+    status = str(workout.get("status") or "").upper()
+    return status in ("NOT_COMPLETE", "SKIPPED", "MISSED")
+
+
+def _previous_quality(
+    plan: Dict[str, Any],
+    date_str: str,
+    guardrails: Guardrails,
+) -> Optional[Dict[str, Any]]:
+    """Return the most recent *completed* quality run inside the spacing window."""
+    today = parse_date(date_str)
+    if not today:
+        return None
+    prior = []
+    for workout in iter_workouts(plan):
+        if workout.get("sport") != "running" or not workout.get("is_quality"):
+            continue
+        if _is_skipped(workout):
+            continue
+        w_date = parse_date(workout.get("calendar_date"))
+        if w_date and w_date < today:
+            prior.append((w_date, workout))
+    if not prior:
+        return None
+    last_date, last_workout = max(prior, key=lambda item: item[0])
+    if (today - last_date).days < guardrails.quality_spacing_days:
+        return last_workout
+    return None
+
+
 def build_prescription(
     plan: Dict[str, Any],
     date_str: str,
@@ -746,6 +818,18 @@ def build_prescription(
     is_gate = bool(gate_date and today and today == gate_date)
 
     if is_gate:
+        metrics = recovery.get("metrics") or {}
+        gate_sleep = metrics.get("sleep_hours")
+        gate_rhr = metrics.get("rhr")
+        gate_pain = metrics.get("pain")
+        prerequisites_met = (
+            gate_sleep is not None
+            and gate_rhr is not None
+            and gate_sleep >= guardrails.sleep_green_hours
+            and gate_rhr <= guardrails.rhr_green
+            and (gate_pain is None or gate_pain < 1)
+        )
+
         if recovery.get("level") == "red":
             result["decision"] = "postpone_gate"
             result["headline"] = "闸门复测顺延：今天是恢复红灯"
@@ -758,6 +842,44 @@ def build_prescription(
             }
             result["reasons"].extend(recovery.get("reasons") or [])
             return result
+
+        # G1 is a measurement, not a fitness test.  A 6.3 h night or RHR 47
+        # invalidates the reading, so postpone instead of "trying anyway".
+        if recovery.get("level") in ("amber", "unknown") and not prerequisites_met:
+            result["decision"] = "postpone_gate"
+            result["headline"] = "闸门复测顺延：前置未满足或数据缺失"
+            result["prescription"] = {
+                "type": "rest",
+                "notes": [
+                    "今天不测；完全休息或 20–30min 步行",
+                    "G1 前置：睡眠≥%.1fh、RHR≤%d、无疼痛、前一天全休、72h 无质量课、48h 无完整力量"
+                    % (guardrails.sleep_green_hours, guardrails.rhr_green),
+                    "明早复评；连续不达标就顺延，不把污染读数当基线",
+                ],
+            }
+            blockers = []
+            if gate_sleep is None or gate_sleep < guardrails.sleep_green_hours:
+                blockers.append(
+                    "睡眠 %s < %.1fh"
+                    % (
+                        "%.1fh" % gate_sleep if gate_sleep is not None else "缺失",
+                        guardrails.sleep_green_hours,
+                    )
+                )
+            if gate_rhr is None or gate_rhr > guardrails.rhr_green:
+                blockers.append(
+                    "RHR %s > %d"
+                    % (gate_rhr if gate_rhr is not None else "缺失", guardrails.rhr_green)
+                )
+            if gate_pain is not None and gate_pain >= 1:
+                blockers.append("疼痛 %.0f/10" % gate_pain)
+            result["reasons"].append(
+                "G1 前置未满足：%s；要求睡眠≥%.1fh、RHR≤%d、无疼痛。"
+                % ("、".join(blockers) or "数据不足", guardrails.sleep_green_hours, guardrails.rhr_green)
+            )
+            result["reasons"].extend(recovery.get("reasons") or [])
+            return result
+
         result["decision"] = "gate_test"
         result["headline"] = "今天做闸门复测（不是普通训练）"
         result["prescription"] = {
@@ -787,7 +909,7 @@ def build_prescription(
         }
         if recovery.get("level") == "amber":
             result["prescription"]["notes"].append(
-                "恢复黄灯：若昨晚睡眠 <6.5h 或晨起 RHR >46，闸门顺延到明天"
+                "恢复黄灯但睡眠/RHR 达标：BB/HRV 未全绿，测前再复核；不适就顺延"
             )
             result["reasons"].extend(recovery.get("reasons") or [])
         result["reasons"].append("今天是 P1 闸门复测日，优先级高于 Garmin 课表。")
@@ -818,8 +940,48 @@ def build_prescription(
         result["reasons"].extend(recovery.get("reasons") or [])
         return result
 
-    # Garmin rest day
-    if not workouts or rest:
+    # P1 periodization overlay.  The current block's long run and threshold
+    # sessions are pinned in guardrails.p1_sessions because Garmin only
+    # materializes two weeks and may put a base run on a P1 long-run day.
+    p1_type = (guardrails.p1_sessions or {}).get(date_str)
+    if p1_type == "rest":
+        result["decision"] = "rest"
+        result["headline"] = "P1 计划：今天全休"
+        result["prescription"] = {"type": "rest", "notes": ["不跑、不力量；可 20–30min 步行"]}
+        result["reasons"].append("P1 周期化把 %s 定为全休日。" % date_str)
+        return result
+    if p1_type == "long_run" and not any(w.get("is_long") for w in running):
+        running.append(
+            {
+                "sport": "running",
+                "name": "P1 长距离",
+                "is_long": True,
+                "is_quality": False,
+                "target_label": "HR≤%d" % guardrails.long_run_hr_cap,
+                "duration_label": "%dkm" % guardrails.long_run_min_km,
+                "projected_distance_km": guardrails.long_run_min_km,
+                "p1_forced": True,
+            }
+        )
+    elif p1_type == "quality" and not any(w.get("is_quality") for w in running):
+        running.append(
+            {
+                "sport": "running",
+                "name": "P1 阈值课",
+                "is_quality": True,
+                "is_long": False,
+                "target_label": "%d–%d" % (
+                    guardrails.quality_interval_hr_floor,
+                    guardrails.threshold_hr_target,
+                ),
+                "duration_label": "%d×4min" % (guardrails.quality_work_min // 4),
+                "projected_distance_km": 8.0,
+                "p1_forced": True,
+            }
+        )
+
+    # Garmin rest day (a P1 overlay above may have added a running session)
+    if (not workouts or rest) and not running:
         result["decision"] = "rest"
         result["headline"] = "Garmin 安排休息：今天不跑"
         result["prescription"] = {"type": "rest", "notes": ["可 20–30min 步行或拉伸"]}
@@ -831,8 +993,29 @@ def build_prescription(
         quality = [w for w in running if w.get("is_quality")]
         long_run = [w for w in running if w.get("is_long")]
         easy = [w for w in running if not w.get("is_quality") and not w.get("is_long")]
+        full_strength = [w for w in strength if not _is_activation(w)]
 
         if quality:
+            previous_quality = _previous_quality(plan, date_str, guardrails)
+            if previous_quality:
+                prev_date = parse_date(previous_quality.get("calendar_date"))
+                cur_date = parse_date(date_str)
+                gap_days = (cur_date - prev_date).days if prev_date and cur_date else 0
+                result["decision"] = "downgrade"
+                result["headline"] = "质量课间隔不足 %d 天：改为轻松跑" % guardrails.quality_spacing_days
+                result["prescription"] = _easy_prescription(
+                    guardrails,
+                    distance_km=4.0 if recovery.get("level") != "green" else 6.0,
+                    recovery=recovery.get("level") != "green",
+                )
+                result["reasons"].append(
+                    "上次质量课是 %s「%s」，距今 %d 天；P1 要求 ≥%d 天。"
+                    % (previous_quality.get("calendar_date"), previous_quality.get("name"), gap_days, guardrails.quality_spacing_days)
+                )
+                result["reasons"].append("今天不做第二次质量刺激；轻松跑或恢复跑即可。")
+                _add_strength_note(result["prescription"], full_strength, quality=False, recovery_ok=recovery.get("level") == "green")
+                return result
+
             metrics = recovery.get("metrics") or {}
             dose = quality_dose(
                 recovery,
@@ -846,6 +1029,7 @@ def build_prescription(
                 result["prescription"] = _easy_prescription(guardrails, distance_km=4.0, recovery=True)
                 result["reasons"].append("质量课的睡眠/RHR 开关未通过；P1 优先恢复。")
                 result["reasons"].extend(recovery.get("reasons") or [])
+                _add_strength_note(result["prescription"], full_strength, quality=False, recovery_ok=False)
                 return result
 
             if dose["mode"] == "reduced":
@@ -872,6 +1056,7 @@ def build_prescription(
                 }
                 result["reasons"].append("恢复黄灯，但睡眠/RHR 允许最低有效剂量。")
                 result["reasons"].extend(recovery.get("reasons") or [])
+                _add_strength_note(result["prescription"], full_strength, quality=True)
                 return result
 
             result["decision"] = "quality"
@@ -898,10 +1083,43 @@ def build_prescription(
                 ],
             }
             result["reasons"].append("恢复绿灯，且距上次质量课 ≥%d 天。" % guardrails.quality_spacing_days)
+            if any(w.get("p1_forced") for w in quality):
+                result["reasons"].append("P1 计划把 %s 定为阈值课（Garmin 未排）。" % date_str)
+            _add_strength_note(result["prescription"], full_strength, quality=True)
             return result
 
         if long_run:
             if recovery.get("level") != "green":
+                metrics = recovery.get("metrics") or {}
+                mild_amber = (
+                    recovery.get("level") == "amber"
+                    and (
+                        metrics.get("sleep_hours") is None
+                        or metrics.get("sleep_hours") >= guardrails.sleep_quality_floor_hours
+                    )
+                    and (
+                        metrics.get("rhr") is None
+                        or metrics.get("rhr") <= guardrails.rhr_quality_ceiling
+                    )
+                )
+                if mild_amber:
+                    result["decision"] = "easy_run"
+                    result["headline"] = "长距离降级为 10km 轻松（恢复黄灯）"
+                    result["prescription"] = _easy_prescription(
+                        guardrails, distance_km=10.0, recovery=False
+                    )
+                    result["reasons"].append(
+                        "恢复黄灯但睡眠≥%.1fh、RHR≤%d：长距离改为 10km 轻松，不补距离。"
+                        % (guardrails.sleep_quality_floor_hours, guardrails.rhr_quality_ceiling)
+                    )
+                    result["reasons"].extend(recovery.get("reasons") or [])
+                    _add_strength_note(
+                        result["prescription"],
+                        full_strength,
+                        quality=False,
+                        recovery_ok=False,
+                    )
+                    return result
                 result["decision"] = "downgrade"
                 result["headline"] = "长距离降级为恢复跑（恢复未到绿灯）"
                 result["prescription"] = _easy_prescription(guardrails, distance_km=4.0, recovery=True)
@@ -947,11 +1165,18 @@ def build_prescription(
                 ]
                 + ([share_note] if share_note else []),
             }
-            result["reasons"].append(
-                "Garmin 长距离只排 %s（约 %.1fkm）；P1 v2 长距离 16–20km，按近 28 天最长跑 +5%% 排 %.1fkm。"
-                % (long_run[0].get("duration_label"), float(long_run[0].get("projected_distance_km") or 0), result["prescription"]["distance_km"])
-            )
-            result["reasons"].append("Garmin 目标 %s 太快；按 P1 心率与配速下限执行。" % long_run[0].get("target_label"))
+            if long_run[0].get("p1_forced"):
+                result["reasons"].append(
+                    "P1 计划把 %s 定为长距离（Garmin 未排或只排基础课）；按 %dkm 下限执行。"
+                    % (date_str, guardrails.long_run_min_km)
+                )
+            else:
+                result["reasons"].append(
+                    "Garmin 长距离只排 %s（约 %.1fkm）；P1 v2 长距离 16–20km，按近 28 天最长跑 +5%% 排 %.1fkm。"
+                    % (long_run[0].get("duration_label"), float(long_run[0].get("projected_distance_km") or 0), result["prescription"]["distance_km"])
+                )
+                result["reasons"].append("Garmin 目标 %s 太快；按 P1 心率与配速下限执行。" % long_run[0].get("target_label"))
+            _add_strength_note(result["prescription"], full_strength, quality=False)
             return result
 
         # Easy / base
@@ -968,11 +1193,27 @@ def build_prescription(
         result["reasons"].append("Garmin 基础课目标 %s 落在灰区；按 P1 轻松区执行。" % (easy[0].get("target_label") if easy else running[0].get("target_label")))
         if any(_is_activation(w) for w in strength):
             result["reasons"].append("Garmin 的跑前激活不计入每周 2 次力量；恢复黄灯时跳过。")
+        _add_strength_note(result["prescription"], full_strength, quality=False, recovery_ok=not is_recovery)
         return result
 
     # Strength-only day
     if strength:
         full = [w for w in strength if not _is_activation(w)]
+        if full and recovery.get("level") != "green":
+            result["decision"] = "activation"
+            result["headline"] = "恢复未到绿灯：完整力量顺延"
+            result["prescription"] = {
+                "type": "activation",
+                "duration_min": 10,
+                "notes": [
+                    "只做 10min 动态活动/拉伸；不做完整力量",
+                    "完整力量移到 RHR≤46、睡眠≥6.5h、BB≥70 的绿灯日",
+                    "不计入每周 2 次力量",
+                ],
+            }
+            result["reasons"].append("恢复%s：P1 优先恢复，完整力量不硬顶。" % recovery.get("label", "未到绿灯"))
+            result["reasons"].extend(recovery.get("reasons") or [])
+            return result
         if full:
             result["decision"] = "strength"
             result["headline"] = "力量课：30–40min，质量课前 48h 不做"
@@ -1030,6 +1271,24 @@ def _easy_prescription(guardrails: Guardrails, distance_km: float, recovery: boo
             else []
         ),
     }
+
+
+def _add_strength_note(
+    prescription: Optional[Dict[str, Any]],
+    full_strength: List[Dict[str, Any]],
+    quality: bool,
+    recovery_ok: bool = True,
+) -> None:
+    """Tell the athlete about a same-day strength session instead of hiding it."""
+    if not prescription or not full_strength:
+        return
+    notes = prescription.setdefault("notes", [])
+    if not recovery_ok:
+        notes.append("今天另有完整力量课：恢复未到绿灯，完整力量顺延；只做 10min 活动/拉伸。")
+    elif quality:
+        notes.append("今天另有完整力量课：质量课优先，完整力量移到明天或质量课后 24h 之外。")
+    else:
+        notes.append("今天另有完整力量课：30–40min，跑后或另一时段完成；不计入跑量。")
 
 
 def _easy_distance(workout: Dict[str, Any], guardrails: Guardrails) -> float:

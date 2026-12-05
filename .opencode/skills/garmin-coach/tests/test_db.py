@@ -121,6 +121,21 @@ def test_wellness_and_summary(tmp_path):
         assert summary["hrv_status"] == "BALANCED"
 
 
+def test_wellness_summary_passes_pain_through():
+    summary = summarize_wellness(
+        [
+            {
+                "calendar_date": "2026-12-05",
+                "resting_heart_rate": 48,
+                "sleeping_seconds": 5 * 3600,
+                "pain_score": 2,
+            }
+        ]
+    )
+    assert summary["pain_score"] == 2
+    assert summary["pain"] is None
+
+
 def test_missing_database_degrades_gracefully(tmp_path):
     with Database(str(tmp_path / "nope.db")) as db:
         assert db.available is False

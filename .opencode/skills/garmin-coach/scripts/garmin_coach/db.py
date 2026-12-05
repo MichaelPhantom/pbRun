@@ -297,6 +297,8 @@ def summarize_wellness(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "hrv_last": latest.get("hrv_last_night_avg"),
         "hrv_week": latest.get("hrv_weekly_avg"),
         "hrv_status": latest.get("hrv_status"),
+        "pain": latest.get("pain"),
+        "pain_score": latest.get("pain_score"),
         "bb_wake": latest.get("body_battery_at_wake"),
         "bb_low": latest.get("body_battery_lowest"),
         "stress": latest.get("avg_stress_level"),

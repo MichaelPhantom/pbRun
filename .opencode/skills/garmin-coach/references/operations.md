@@ -99,7 +99,12 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
   "lthr": 178.5,
   "half_hr_cap": 174,
   "half_pace_warm_fast_sec": 301,
-  "half_pace_warm_slow_sec": 306
+  "half_pace_warm_slow_sec": 306,
+  "p1_sessions": {
+    "2026-12-06": "long_run",
+    "2026-12-09": "quality",
+    "2026-12-12": "long_run"
+  }
 }
 ```
 
@@ -132,6 +137,12 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 | `heat_base_temp_c` / `heat_cap_sec` | `15` / `20` | 温度基准 / 热调整上限 |
 | `strength_per_week` | `2` | 每周完整力量次数 |
 | `cadence_target` | `190` | 步频 |
+| `p1_sessions` | `{}` | P1 周期化覆盖：日期 → `long_run` / `quality` / `rest`；用于 Garmin 未物化或日类型不符的 P1 关键课 |
+
+`p1_sessions` 是唯一允许覆盖 Garmin 日类型的入口，只钉 P1 关键课（长距离、阈值、
+全休），不要把每节轻松跑都写进去。当前块：12/06 长距离、12/09 阈值 #1、12/12 长距离。
+它和 `references/training-plan.md` 必须同步改；`gc.py brief` 会在 `reasons` 里写明
+“P1 计划把某日定为……”，不会静默替换。
 
 不写这个文件时用默认值。改完后 `gc.py brief` 立即生效，不需要重新 fetch。
 
@@ -177,20 +188,20 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```bash
 cd /home/ubuntu/project/pbRun
-python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 54 passed
+python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 70 passed
 ```
 
-同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 63 例）。
+同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 100 例）。
 
 覆盖：
 
 | 文件 | 内容 |
 |---|---|
 | `test_model.py` | 配速换算、计划元数据、休息日、基础课、冲刺课、力量课、周统计 |
-| `test_rules.py` | 目标不匹配、灰区、长距离距离/配速、闸门冲突、GATE_READINESS、恢复三灯、质量剂量、处方 |
+| `test_rules.py` | 目标不匹配、灰区、长距离距离/配速与黄灯剂量、闸门冲突、GATE_READINESS、恢复三灯与空指标、疼痛、G1 前置顺延、质量剂量与已完成课间隔、P1 周期化覆盖、力量激活、同日力量提示 |
 | `test_render.py` | 计划/单日/周/日报渲染、缺失日期、计划 vs 实际 |
-| `test_race.py` | 半马/10K/5K 热调整、Riegel、配速分段、目标可行性 |
-| `test_db.py` | 时间窗、负荷/ACWR、PB、最长跑、健康汇总、无库降级 |
+| `test_race.py` | 半马/10K/5K 热调整、Riegel、配速分段、目标可行性、非法输入拒绝 |
+| `test_db.py` | 时间窗、负荷/ACWR、PB、最长跑、健康汇总与疼痛透传、无库降级 |
 | `test_docs.py` | 文档一致性契约：护栏数字与 19 个冲突代码必须出现在 SKILL.md |
 
 测试不依赖真实 Garmin 会话，也不依赖生产库；fixtures 在 `tests/fixtures/`。

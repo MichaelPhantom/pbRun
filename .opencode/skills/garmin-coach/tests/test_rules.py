@@ -1,9 +1,10 @@
+import copy
 import datetime as dt
 import json
 
 from conftest import FIXTURES
 from garmin_coach.db import summarize_wellness
-from garmin_coach.model import normalize_plan
+from garmin_coach.model import iter_workouts, normalize_plan
 from garmin_coach.rules import (
     Guardrails,
     build_prescription,
@@ -26,8 +27,8 @@ def load_plan():
     return normalize_plan(raw, events, details, fetched_at="2026-12-01T06:00:00")
 
 
-def wellness_row(date, rhr, sleep_hours, bb, hrv="BALANCED"):
-    return {
+def wellness_row(date, rhr, sleep_hours, bb, hrv="BALANCED", pain=None):
+    row = {
         "calendar_date": date,
         "resting_heart_rate": rhr,
         "resting_hr_7d_avg": rhr,
@@ -45,6 +46,9 @@ def wellness_row(date, rhr, sleep_hours, bb, hrv="BALANCED"):
         "total_steps": 6000,
         "active_kilocalories": 200,
     }
+    if pain is not None:
+        row["pain"] = pain
+    return row
 
 
 def wellness(level):
@@ -128,6 +132,16 @@ def test_recovery_levels():
     assert recovery_status(wellness("amber"), guardrails)["level"] == "amber"
     assert recovery_status(wellness("red"), guardrails)["level"] == "red"
     assert recovery_status({"available": False}, guardrails)["level"] == "unknown"
+    # A synced date with no sleep/RHR/BB/HRV payload is unknown, never green.
+    assert recovery_status({"available": True, "date": "2026-12-05"}, guardrails)["level"] == "unknown"
+
+
+def test_recovery_pain_is_a_red_flag():
+    row = wellness("green")
+    row["pain"] = 3
+    result = recovery_status(row, Guardrails())
+    assert result["level"] == "red"
+    assert any("疼痛" in reason for reason in result["reasons"])
 
 
 def test_prescription_amber_is_4km_recovery():
@@ -173,11 +187,18 @@ def test_gate_eve_is_full_rest():
 def test_prescription_gate_wins_over_sprint():
     plan = load_plan()
     gate = Guardrails(gate_test_date="2026-12-03")
+
+    # Amber with 6.3 h sleep fails the G1 prerequisite: postpone, do not test.
     amber = recovery_status(wellness("amber"), gate)
     result = build_prescription(plan, "2026-12-03", amber, gate)
-    assert result["decision"] == "gate_test"
-    assert result["prescription"]["type"] == "gate_test"
-    assert any("顺延" in note for note in result["prescription"]["notes"])
+    assert result["decision"] == "postpone_gate"
+    assert "前置" in result["headline"]
+
+    # Amber only because BB is 65, but sleep/RHR meet G1: the test is allowed.
+    mild = summarize_wellness([wellness_row("2026-11-30", 45, 7.0, 65)])
+    ready = build_prescription(plan, "2026-12-03", recovery_status(mild, gate), gate)
+    assert ready["decision"] == "gate_test"
+    assert any("睡眠/RHR 达标" in note for note in ready["prescription"]["notes"])
 
     red = recovery_status(wellness("red"), gate)
     postponed = build_prescription(plan, "2026-12-03", red, gate)
@@ -240,6 +261,126 @@ def test_quality_prescription_skips_on_short_sleep():
     amber = summarize_wellness([wellness_row("2026-11-30", 46, 5.5, 76)])
     result = build_prescription(plan, "2026-12-03", recovery_status(amber, g), g)
     assert result["decision"] == "downgrade"
+
+
+def test_quality_spacing_downgrades_second_session():
+    plan = copy.deepcopy(load_plan())
+    for workout in iter_workouts(plan):
+        if workout.get("calendar_date") == "2026-12-01" and workout.get("sport") == "running":
+            workout["is_quality"] = True
+            workout["phrase"] = "ANAEROBIC_SPEED"
+            workout["status"] = "COMPLETED_TODAYS_WORKOUT"
+
+    g = Guardrails(gate_test_date="2027-02-07")
+    result = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), g), g)
+    assert result["decision"] == "downgrade"
+    assert "间隔" in result["headline"]
+    assert result["prescription"]["hr_cap"] == 133
+    assert any("2026-12-01" in reason for reason in result["reasons"])
+
+
+def test_p1_long_run_overrides_garmin_base():
+    plan = load_plan()
+    g = Guardrails(p1_sessions={"2026-12-06": "long_run"})
+    result = build_prescription(
+        plan,
+        "2026-12-06",
+        recovery_status(wellness("green"), g),
+        g,
+        recent_longest_km=15.33,
+        recent_weekly_km=20.3,
+    )
+    assert result["decision"] == "long_run"
+    assert result["prescription"]["distance_km"] == 16.0
+    assert any("P1 计划" in reason for reason in result["reasons"])
+
+
+def test_p1_long_run_mild_amber_is_10km_easy():
+    plan = load_plan()
+    g = Guardrails(p1_sessions={"2026-12-06": "long_run"})
+    row = wellness_row("2026-12-05", 47, 6.3, 65)
+    result = build_prescription(
+        plan, "2026-12-06", recovery_status(summarize_wellness([row]), g), g
+    )
+    assert result["decision"] == "easy_run"
+    assert result["prescription"]["distance_km"] == 10.0
+    assert result["prescription"]["hr_cap"] == 133
+
+
+def test_p1_long_run_amber_with_high_rhr_is_4km_recovery():
+    plan = load_plan()
+    g = Guardrails(p1_sessions={"2026-12-06": "long_run"})
+    row = wellness_row("2026-12-05", 48, 6.3, 65)
+    result = build_prescription(
+        plan, "2026-12-06", recovery_status(summarize_wellness([row]), g), g
+    )
+    assert result["decision"] == "downgrade"
+    assert result["prescription"]["distance_km"] == 4.0
+    assert result["prescription"]["hr_cap"] == 128
+
+
+def test_p1_quality_on_unmaterialized_day():
+    plan = load_plan()
+    g = Guardrails(p1_sessions={"2026-12-09": "quality"})
+    result = build_prescription(plan, "2026-12-09", recovery_status(wellness("green"), g), g)
+    assert result["decision"] == "quality"
+    assert result["prescription"]["work_min"] == 16
+    assert any("P1 计划" in reason for reason in result["reasons"])
+
+
+def test_p1_quality_respects_completed_spacing():
+    plan = copy.deepcopy(load_plan())
+    for workout in iter_workouts(plan):
+        if workout.get("calendar_date") == "2026-12-01" and workout.get("sport") == "running":
+            workout["is_quality"] = True
+            workout["status"] = "COMPLETED_TODAYS_WORKOUT"
+    g = Guardrails(p1_sessions={"2026-12-09": "quality"})
+    result = build_prescription(plan, "2026-12-09", recovery_status(wellness("green"), g), g)
+    assert result["decision"] == "downgrade"
+    assert "间隔" in result["headline"]
+
+
+def test_gate_postpones_when_pain_present():
+    plan = load_plan()
+    gate = Guardrails(gate_test_date="2026-12-03")
+    row = wellness_row("2026-11-30", 45, 7.0, 85, pain=1)
+    result = build_prescription(
+        plan, "2026-12-03", recovery_status(summarize_wellness([row]), gate), gate
+    )
+    assert result["decision"] == "postpone_gate"
+    assert any("疼痛" in reason for reason in result["reasons"])
+
+
+def test_skipped_quality_does_not_block_spacing():
+    plan = copy.deepcopy(load_plan())
+    for workout in iter_workouts(plan):
+        if workout.get("calendar_date") == "2026-12-01" and workout.get("sport") == "running":
+            workout["is_quality"] = True
+            workout["phrase"] = "ANAEROBIC_SPEED"
+            workout["status"] = "NOT_COMPLETE"
+
+    g = Guardrails(gate_test_date="2027-02-07")
+    result = build_prescription(plan, "2026-12-03", recovery_status(wellness("green"), g), g)
+    assert result["decision"] == "quality"
+    assert result["prescription"]["work_min"] == 16
+
+
+def test_strength_only_amber_is_activation():
+    plan = copy.deepcopy(load_plan())
+    for day in plan.get("days") or []:
+        if day.get("date") == "2026-12-06":
+            day["workouts"] = [w for w in day["workouts"] if w.get("sport") == "strength_training"]
+
+    result = build_prescription(plan, "2026-12-06", recovery_status(wellness("amber"), Guardrails()), Guardrails())
+    assert result["decision"] == "activation"
+    assert "顺延" in result["headline"]
+
+
+def test_easy_day_mentions_same_day_strength():
+    plan = load_plan()
+    result = build_prescription(plan, "2026-12-06", recovery_status(wellness("green"), Guardrails()), Guardrails())
+    assert result["decision"] == "easy_run"
+    assert any("完整力量" in note for note in result["prescription"]["notes"])
 
 
 def test_gate_still_wins_over_quality():

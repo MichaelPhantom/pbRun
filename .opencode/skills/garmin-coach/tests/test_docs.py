@@ -7,6 +7,7 @@
 
 from pathlib import Path
 
+from garmin_coach.race import five_k_race_plan
 from garmin_coach.rules import Guardrails
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,6 +95,16 @@ def test_skill_documents_race_command_and_half_cap():
     assert "≤%d" % Guardrails().half_hr_cap in SKILL
     assert "5:01–5:06" in SKILL
     assert "gc.py equiv" in SKILL
+
+
+def test_five_k_segment_table_matches_code():
+    plan = five_k_race_plan(15.0, None, Guardrails())
+    for segment in plan["segments"]:
+        pace_label = segment["pace_label"].split("/km")[0]
+        assert pace_label in SKILL, "SKILL.md 5K 分段缺少 %s" % pace_label
+        assert pace_label in GUARDRAILS_DOC, "coaching-guardrails.md 5K 分段缺少 %s" % pace_label
+        assert "≤%d" % segment["hr_cap"] in SKILL
+        assert "≤%d" % segment["hr_cap"] in GUARDRAILS_DOC
 
 
 def test_every_conflict_code_is_documented():

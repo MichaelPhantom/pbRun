@@ -121,6 +121,29 @@ def test_five_k_plan_22c_and_goal():
     assert any("未指定目标" in w for w in no_goal["warnings"])
 
 
+def test_half_plan_warns_when_goal_is_slower_than_ability():
+    plan = half_race_plan(15.0, 6600, G)  # 1:50:00 vs 1:44 ability
+    assert plan["goal_feasible"] is True
+    assert any("慢于今天区间" in warning for warning in plan["warnings"])
+
+
+def test_race_plan_rejects_non_positive_goal():
+    for builder in (half_race_plan, ten_k_race_plan, five_k_race_plan):
+        with pytest.raises(ValueError):
+            builder(22.0, 0, G)
+        with pytest.raises(ValueError):
+            builder(22.0, -60, G)
+
+
+def test_riegel_rejects_non_positive_inputs():
+    with pytest.raises(ValueError):
+        riegel_equivalent(0, 10.0, 21.0975)
+    with pytest.raises(ValueError):
+        riegel_equivalent(2778, 0, 21.0975)
+    with pytest.raises(ValueError):
+        riegel_equivalent(2778, 10.0, 21.0975, exponent=0)
+
+
 def test_race_plan_dispatch():
     assert race_plan("hm", 22.0, None, G)["distance"] == "half"
     assert race_plan("10km", 22.0, None, G)["distance"] == "10k"
