@@ -379,7 +379,7 @@ export async function registerTools(server: McpServer): Promise<void> {
         '用户拿 Garmin 总爬升与本工具对比时, 多出来的是爬楼, 不是力量。' +
         '⚠️ **totalTrainingLoad 是纯跑步负荷, 不是合并负荷** —— 与 ' +
         'get_training_load_analysis 的合并口径（跑步 + 力量）不同: 真实库 2026-08 ' +
-        '这里 1655 而合并口径 1944（差 289 / 17%）、2026 全年 16277 vs 18131（差 1854）。两个口径都对, ' +
+        '这里 1655 而合并口径 1944（差 289 / 17%）、2026 全年 16413 vs 18267（差 1854）。两个口径都对, ' +
         '**算 ACWR/CTL/TSB 必须用 get_training_load_analysis 的合并值**, 不要拿本工具的 ' +
         'totalTrainingLoad 去算; 反过来也不要因为两者不等就判定数据错误。' +
         '⚠️ **averageVDOT 是「该周期内」的算术平均**, 与网站 `/stats` 九格里的「当前跑力」' +

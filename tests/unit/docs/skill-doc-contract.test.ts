@@ -489,14 +489,14 @@ describe('skill 的「训练负荷」口径（第十八类缺陷）', () => {
 
   /**
    * **年度数字必须区分「2026 全年」与「全历史」** —— 本轮曾把全历史的
-   * 18670 / 20687 误写成「2026 全年」（实际 16277 / 18131）。两个数都
+   * 18806 / 20823 误写成「2026 全年」（实际 16413 / 18267）。两个数都
    * 「看起来像年负荷」，抄错后代码与文档会一致地错，没有任何测试能发现。
    */
-  test('skill 的年度数字必须是 2026 全年 16277/18131（不是全历史 18670/20687）', () => {
-    expect(skill).toMatch(/16277/);
-    expect(skill).toMatch(/18131/);
+  test('skill 的年度数字必须是 2026 全年 16413/18267（不是全历史 18806/20823）', () => {
+    expect(skill).toMatch(/16413/);
+    expect(skill).toMatch(/18267/);
     // 「2026 全年」后面不得跟全历史的数字
-    expect(skill).not.toMatch(/2026\s*全年[^\n]{0,30}18670/);
+    expect(skill).not.toMatch(/2026\s*全年[^\n]{0,30}18806/);
   });
 
   /**
@@ -554,8 +554,8 @@ describe('skill 的「训练负荷」口径（第十八类缺陷）', () => {
    */
   test('skill 必须声明「跑者画像的负荷含力量、跑量只跑步」', () => {
     expect(skill).toMatch(/跑者画像/);
-    expect(skill).toMatch(/18670/);
-    expect(skill).toMatch(/20687/);
+    expect(skill).toMatch(/18806/);
+    expect(skill).toMatch(/20823/);
     // 必须点明「别拿跑量解释含力量的 CTL」
     expect(skill).toMatch(/CTL[^\n]{0,60}力量|力量[^\n]{0,60}CTL/);
   });
