@@ -443,9 +443,9 @@ CREATE TABLE activities (
 > **区间口径** (2026-10-27 修复): `activities.time_in_hr_zone` 存**本地 5 区模型**
 > （`app/lib/hr-zones.ts`：Z1<70% / Z2<80% / Z3<87% / Z4<93% / Z5≥93% × `MAX_HR`）
 > 的各区间秒数，JSON 数组长度恒为 5，由 `activity_records` 的**逐秒心率**推导，
-> 覆盖全部活动（真实库 376/376）。设备原始 `time_in_zone` 数组另存
+> 覆盖全部活动（真实库 377/377）。设备原始 `time_in_zone` 数组另存
 > `device_time_in_hr_zone` 仅供追溯 —— 它当时只有 140/348 条有值（现由 `fit-parser`
-> 逐 session 写入，已覆盖 376/376，但**覆盖变全不等于可用**），且生产库实测 **22 套原始方案**（归一后 7 套）
+> 逐 session 写入，已覆盖 377/377，但**覆盖变全不等于可用**），且生产库实测 **22 套原始方案**（归一后 7 套）
 > 不同边界方案，按索引跨活动相加没有物理含义。历史活动用 `npm run backfill:hr-zones`
 > 回填（幂等，备份 DB）。写入侧口径由 `scripts/common/hr-zones.js`（TS 的 CJS 镜像，
 > parity 测试守护）与 `fit-parser.js` 共同保证。
@@ -453,16 +453,16 @@ CREATE TABLE activities (
 > **功率区间同一口径**：`activities.time_in_power_zone` 存**本地 5 区 %FTP 模型**
 > （`app/lib/power-zones.ts`：Z1<65% / Z2<80% / Z3<90% / Z4<100% / Z5≥100%）的各区间
 > 秒数，JSON 数组长度恒为 5，由 `activity_records` 的**逐秒功率**推导，覆盖真实库
-> **262/262** 条有功率的活动。设备原始数组另存 `device_time_in_power_zone` 仅供追溯 ——
-> 它只有 54/376 条有值（只有带功率计的活动才写），且是**绝对瓦数**上限（实测 18 套原始方案随 FTP 变化），按索引跨活动
-> 相加没有物理含义。归一后 262/262 只有一套 `65/80/90/100/115 %FTP`，app 的 5 区取前
+> **263/263** 条有功率的活动。设备原始数组另存 `device_time_in_power_zone` 仅供追溯 ——
+> 它只有 55/377 条有值（只有带功率计的活动才写），且是**绝对瓦数**上限（实测 18 套原始方案随 FTP 变化），按索引跨活动
+> 相加没有物理含义。归一后 263/263 只有一套 `65/80/90/100/115 %FTP`，app 的 5 区取前
 > 4 个边界，把设备 Z5(100–115%) 与 Z6(>115%) 合并进 Z5。历史活动用
 > `npm run backfill:power-zones` 回填（幂等；**先 `ALTER` 再迁移再重算**，否则 53 条设备
 > 原始数组会被重算直接覆盖）。写入侧口径由 `scripts/common/power-zones.js`（TS 的 CJS
 > 镜像，parity 测试守护）与 `fit-parser.js` 共同保证。
 >
 > **课表列** (`workout_name` / `workout_steps`): `workout_steps` 是 FIT `workout_step`
-> 消息的 JSON 数组，**多步课表不会被截断**（真实库 128/311 条 > 1 步，最多 20 步）。
+> 消息的 JSON 数组，**多步课表不会被截断**（真实库 128/312 条 > 1 步，最多 20 步）。
 > 单位按 FIT SDK 定义归一后落库：`duration_sec` 是**秒**（FIT 源 `duration_value` 是毫秒，
 > `duration_type='time'`）、`distance_m` 是**米**（源是厘米）、`target_pace_sec_per_km`
 > 是**秒/公里**（源 `custom_target_value_*` 是 mm/s，`target_type='speed'`）。
@@ -597,7 +597,7 @@ CREATE TABLE activity_laps (
   intensity TEXT,                     -- 设备记录的分段角色: warmup/interval/recovery/rest/cooldown/active
                                       --   覆盖 3099/3178 (97.5%); active 只表示「在计时」, 不是主课
   swim_stroke TEXT,                   -- 泳姿: freestyle/backstroke/breaststroke/butterfly/drill/mixed/im
-                                      --   **session 级恒 255(无效), 只有 lap 级有真实值** (35/3340)
+                                      --   **session 级恒 255(无效), 只有 lap 级有真实值** (35/3351)
                                       --   mixed = 这一段混合了多种泳姿(真实取值), 不是「未知」
   -- 以下 10 列真实库 0/3153 全 NULL (设备不写或 profile 无对应字段, 见
   -- docs/features.md §4.3.1)。保留在 schema 里是为了「列集合 = 代码声明」的一致性,
