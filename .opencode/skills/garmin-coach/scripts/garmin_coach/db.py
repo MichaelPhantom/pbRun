@@ -253,6 +253,27 @@ class Database:
             return None
         return float(row[0]) if row and row[0] is not None else None
 
+    def weekly_km(self, start: _dt.date, end: _dt.date) -> float:
+        """Calendar-week running volume (not a rolling 7-day window).
+
+        The P1 volume caps are per calendar week (Mon-Sun).  A rolling 7-day
+        sum mixes two weeks and made a legal 50.6 km week look like 66.7 km.
+        """
+        if self.conn is None:
+            return 0.0
+        running_clause = "(%s)" % ",".join("'%s'" % t for t in RUNNING_TYPES)
+        try:
+            row = self.conn.execute(
+                "SELECT COALESCE(SUM(distance),0) FROM activities "
+                "WHERE activity_type IN %s "
+                "AND date(start_time_local) >= date(?) "
+                "AND date(start_time_local) <= date(?)" % running_clause,
+                (start.isoformat(), end.isoformat()),
+            ).fetchone()
+        except Exception:
+            return 0.0
+        return round(float(row[0] or 0.0), 2)
+
     def longest_run(self, days: int = 28, end_date: Optional[_dt.date] = None) -> Optional[float]:
         """Longest single run in the window, in km (P1 long-run progression)."""
         if self.conn is None:

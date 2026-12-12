@@ -209,21 +209,36 @@ def cmd_brief(args: argparse.Namespace) -> int:
     half_pb = db.personal_best(21.0975, tolerance_km=0.3)
     vo2max = db.latest_vo2max()
     recent_longest = db.longest_run(days=28, end_date=today)
-    db.close()
 
     recovery = recovery_status(wellness, guardrails)
     week = find_week(plan, date_str) or {}
+    # `recent_weekly` is the P1 planning baseline used by the long-run
+    # prescription: a single cutback week must not collapse the long-run cap,
+    # so it takes the larger of the acute week and the 28-day average.
     recent_weekly = None
     if load.get("available"):
-        # A single cutback week must not collapse the long-run cap; use the
-        # larger of the acute week, the 28-day weekly average and the plan's
-        # own projected week so the conflict and the prescription agree.
         recent_weekly = max(
             float(load.get("running_km_7d") or 0.0),
             float(load.get("running_km_28d") or 0.0) / 4.0,
         ) or None
     if week.get("running_km"):
         recent_weekly = max(recent_weekly or 0.0, float(week.get("running_km") or 0.0))
+
+    # Volume conflicts are judged on the calendar week (Mon-Sun), because the
+    # 200 km/month and 46 km/week caps are calendar-week rules.  A rolling
+    # 7-day sum mixes two weeks and overstates the current one.  Map every
+    # materialized week, clamped to today so a replayed past brief is honest.
+    actual_week_km: Dict[str, float] = {}
+    for plan_week in plan.get("weeks") or []:
+        start_s, end_s = plan_week.get("start"), plan_week.get("end")
+        if not start_s or not end_s:
+            continue
+        start_d = _dt.date.fromisoformat(str(start_s))
+        if start_d > today:
+            continue
+        end_d = min(_dt.date.fromisoformat(str(end_s)), today)
+        actual_week_km[str(start_s)] = db.weekly_km(start_d, end_d)
+    db.close()
     conflicts = detect_conflicts(
         plan,
         wellness,
@@ -231,6 +246,7 @@ def cmd_brief(args: argparse.Namespace) -> int:
         current_half_pb=half_pb,
         today=today,
         recent_longest_km=recent_longest,
+        actual_weekly_km=actual_week_km,
     )
     actual_today = [a for a in activities if str(a.get("start_time_local") or "")[:10] == date_str]
     prescription = build_prescription(

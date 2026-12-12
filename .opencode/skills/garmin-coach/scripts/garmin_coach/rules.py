@@ -340,6 +340,7 @@ def detect_conflicts(
     current_half_pb: Optional[Dict[str, Any]] = None,
     today: Optional[_dt.date] = None,
     recent_longest_km: Optional[float] = None,
+    actual_weekly_km: Optional[Dict[str, float]] = None,
 ) -> List[Dict[str, Any]]:
     today = today or _dt.date.today()
     conflicts = []  # type: List[Dict[str, Any]]
@@ -493,27 +494,44 @@ def detect_conflicts(
                     week.get("start"),
                 )
             )
+        # Volume gates must be judged on the week that will actually happen, not
+        # on Garmin's projected week.  Garmin only materializes two weeks and
+        # routinely projects 13-27 km while the athlete has already run 50 km;
+        # using `running_km` as the denominator produced a fake LONG_RUN_SHARE
+        # warning ("16.9 km = 126% of 13.4 km") on a week that was actually
+        # 50.6 km and therefore legal.  Take the larger of plan and actual, but
+        # only for the week that contains `today` -- the actual 7-day figure
+        # says nothing about a past or future week.
         projected = float(week.get("running_km") or 0)
-        if projected > guardrails.weekly_volume_cap_km:
+        week_start = parse_date(week.get("start"))
+        week_end = parse_date(week.get("end"))
+        actual_km = 0.0
+        if actual_weekly_km and week.get("start"):
+            actual_km = float(actual_weekly_km.get(str(week.get("start"))) or 0.0)
+        # Only a week that has already started can be judged on actuals; a
+        # future week keeps Garmin's projection.
+        started = bool(week_start and week_start <= today)
+        effective_km = max(projected, actual_km if started else 0.0)
+        if effective_km > guardrails.weekly_volume_cap_km:
             conflicts.append(
                 _conflict(
                     "WEEKLY_VOLUME",
                     "warn",
                     "本周跑量超过 P1 计划上限",
-                    "%s–%s 计划跑量约 %.1fkm（P1 计划周量 44–46km；硬上限 50km，月上限 200km）。"
-                    % (week.get("start"), week.get("end"), projected),
+                    "%s–%s 跑量约 %.1fkm（P1 计划周量 44–46km；硬上限 50km，月上限 200km）。"
+                    % (week.get("start"), week.get("end"), effective_km),
                     "按 P1 周量 44–46km 执行；超出部分改为轻松跑或直接删掉。",
                     week.get("start"),
                 )
             )
-        if projected * 4.33 > guardrails.monthly_volume_cap_km:
+        if effective_km * 4.33 > guardrails.monthly_volume_cap_km:
             conflicts.append(
                 _conflict(
                     "MONTHLY_VOLUME",
                     "warn",
                     "按本周推算月跑量超过 200km",
-                    "%s–%s 计划跑量约 %.1fkm，按 4.33 周/月推算约 %.0fkm。"
-                    % (week.get("start"), week.get("end"), projected, projected * 4.33),
+                    "%s–%s 跑量约 %.1fkm，按 4.33 周/月推算约 %.0fkm。"
+                    % (week.get("start"), week.get("end"), effective_km, effective_km * 4.33),
                     "月跑量硬上限 200km；优先删基础课，不删长距离。",
                     week.get("start"),
                 )
@@ -521,9 +539,9 @@ def detect_conflicts(
 
         # Long run as a share of the week.  v2 keeps the 16 km floor, but warns
         # when the rest of the week is so thin that the long run dominates.
-        if recent_longest_km and projected > 0:
+        if recent_longest_km and effective_km > 0:
             p1_long = _p1_long_run_km(recent_longest_km, guardrails)
-            share_cap = round(projected * guardrails.long_run_share_max, 1)
+            share_cap = round(effective_km * guardrails.long_run_share_max, 1)
             if p1_long > share_cap:
                 conflicts.append(
                     _conflict(
@@ -534,9 +552,9 @@ def detect_conflicts(
                         % (
                             week.get("start"),
                             week.get("end"),
-                            projected,
+                            effective_km,
                             p1_long,
-                            p1_long / projected * 100.0,
+                            p1_long / effective_km * 100.0,
                             guardrails.long_run_share_max * 100.0,
                         ),
                         "本周长距离保持 %.1fkm 下限，不要再加其他跑量；或把周量补到 %.0fkm 再上 %.1fkm。"

@@ -468,3 +468,55 @@ def test_long_run_share_conflict():
 
 def test_weekly_cap_is_46():
     assert Guardrails().weekly_volume_cap_km == 46.0
+
+
+def test_long_run_share_uses_actual_week_not_plan_projection():
+    """A thin Garmin projection must not invent a LONG_RUN_SHARE warning.
+
+    The plan fixture projects 13.4 km for the current week while the athlete
+    actually ran 50.6 km.  A 16.9 km long run is 126% of the projection but
+    only 33% of the real week, so it is legal and must stay silent.
+    """
+    conflicts = detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        Guardrails(),
+        current_half_pb=PB,
+        today=TODAY,
+        recent_longest_km=16.12,
+        actual_weekly_km={"2026-11-30": 50.6},
+    )
+    assert "LONG_RUN_SHARE" not in codes(conflicts)
+
+
+def test_weekly_volume_flags_the_actual_week():
+    """The 46 km cap must be checked against what was really run."""
+    conflicts = detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        Guardrails(),
+        current_half_pb=PB,
+        today=TODAY,
+        recent_longest_km=16.12,
+        actual_weekly_km={"2026-11-30": 50.6},
+    )
+    weekly = [c for c in conflicts if c["code"] == "WEEKLY_VOLUME"]
+    assert len(weekly) == 1
+    assert "50.6km" in weekly[0]["detail"]
+    monthly = [c for c in conflicts if c["code"] == "MONTHLY_VOLUME"]
+    assert len(monthly) == 1
+    assert "219km" in monthly[0]["detail"]
+
+
+def test_actual_week_is_ignored_for_a_future_week():
+    """A week that has not started yet must still be judged on the plan."""
+    conflicts = detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        Guardrails(),
+        current_half_pb=PB,
+        today=TODAY,
+        recent_longest_km=16.12,
+        actual_weekly_km={"2026-12-07": 50.6},
+    )
+    assert "WEEKLY_VOLUME" not in codes(conflicts)

@@ -243,6 +243,12 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py equiv --time 46:18 --from 10
 | `GREY_ZONE_VOLUME` | warn | 灰区基础课太多 | 全部压到 HR≤133 |
 | `WEEKLY_VOLUME` / `MONTHLY_VOLUME` | warn | 超 46km/周 或 200km/月 | 先删轻松跑 |
 | `LONG_RUN_SHARE` | warn | 长距离 >45% 周量 | 压长距离或先补周量 |
+
+> **周量口径**：`WEEKLY_VOLUME` / `MONTHLY_VOLUME` / `LONG_RUN_SHARE` 一律按
+> **实际日历周（周一–周日）里程**判定，取 `max(计划周量, 实际周量)`；只对已经开始
+> 的周使用实际值，未来周仍用 Garmin 计划量。历史周回放按当天截断。
+> 不能用 Garmin 的 `running_km` 当分母——Garmin 只物化两周且常把周量估成
+> 13–27km，会把合法的 50.6km 周误报成“16.9km = 126%”。
 | `STRENGTH_MISSING` | warn | 完整力量 <2 次/周 | 补 2 次 P1 动作 |
 | `STRENGTH_SPACING` | warn | 力量距质量课 <48h | 移到质量课后 24h 或另一天 |
 | `WELLNESS_STALE` | warn | 健康数据不是今天 | 出发前看手表复核 |
