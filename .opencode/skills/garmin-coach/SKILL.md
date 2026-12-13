@@ -357,5 +357,11 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 - v2.1 审计：空指标不再判绿灯；G1 前置（睡眠/RHR/疼痛/数据完整性）不满足时顺延；
   质量间隔按已完成课计算；恢复非绿灯时完整力量改 10min 激活；同日力量写进跑步处方；
   比赛目标与 Riegel 输入必须为正。
-- 最近验证：2026-12-05，计划 1131268，Garmin CN，CDP 9994；四场比赛逐秒复盘。
-- 测试：`python3 -m pytest .opencode/skills/garmin-coach/tests -q`（74 passed）。
+- v2.2 比赛目标算术：`race_calendar` + `assess_race_goal`；半马目标先减 221 秒耐力缺口；
+  所需速率 ÷ 历史 3.7 秒/周，>3x 判不可达（`RACE_TARGET_GAP`）；闸门与比赛 ≤14 天报警
+  （`GATE_RACE_CLASH`）。
+- v2.3 标签漂移与处方缺口：Garmin 把 `THRESHOLD` 改名 `LACTATE_THRESHOLD`，旧代码判成
+  非质量课，闸门 72h 与 10 天间隔同时失效；闸门 72h 缓冲现在进处方层（不只是报警）；
+  质量间隔同时看计划与实际活动（`db.last_quality_run`，Z4+Z5 ≥10% 或 ≥8min）。
+- 最近验证：2026-12-14，计划 1131268，Garmin CN，CDP 9994；12/14–12/20 已物化。
+- 测试：`python3 -m pytest .opencode/skills/garmin-coach/tests -q`（117 passed）。

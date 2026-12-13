@@ -218,6 +218,9 @@ def cmd_brief(args: argparse.Namespace) -> int:
     ten_k_pb = db.personal_best(10.0, tolerance_km=0.2)
     vo2max = db.latest_vo2max()
     recent_longest = db.longest_run(days=28, end_date=today)
+    # Quality spacing must be judged on what was actually run, not only on what
+    # the plan still remembers (Garmin materializes two weeks at a time).
+    last_quality_activity = db.last_quality_run(before=today)
 
     recovery = recovery_status(wellness, guardrails)
     week = find_week(plan, date_str) or {}
@@ -267,6 +270,7 @@ def cmd_brief(args: argparse.Namespace) -> int:
         actual_activities=actual_today,
         recent_longest_km=recent_longest,
         recent_weekly_km=recent_weekly,
+        last_quality_activity=last_quality_activity,
     )
 
     brief = {

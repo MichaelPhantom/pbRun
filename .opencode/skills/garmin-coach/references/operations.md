@@ -215,20 +215,20 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```bash
 cd /home/ubuntu/project/pbRun
-python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 96 passed
+python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 117 passed
 ```
 
-同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 127 例）。
+同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 147 例）。
 
 覆盖：
 
 | 文件 | 内容 |
 |---|---|
-| `test_model.py` | 配速换算、计划元数据、休息日、基础课、冲刺课、力量课、周统计 |
-| `test_rules.py` | 目标不匹配、灰区、长距离距离/配速与黄灯剂量、闸门冲突、GATE_READINESS、恢复三灯与空指标、疼痛、G1 前置顺延、质量剂量与已完成课间隔、P1 周期化覆盖、力量激活、同日力量提示、`RACE_TARGET_GAP`、`GATE_RACE_CLASH` |
+| `test_model.py` | 配速换算、计划元数据、休息日、基础课、冲刺课、力量课、周统计、**标签漂移**（`LACTATE_THRESHOLD` 必须判为质量课；fixtures 里任何未收录的 effect/phrase 都算失败） |
+| `test_rules.py` | 目标不匹配、灰区、长距离距离/配速与黄灯剂量、闸门冲突、GATE_READINESS、恢复三灯与空指标、疼痛、G1 前置顺延、质量剂量与已完成课间隔、P1 周期化覆盖、力量激活、同日力量提示、`RACE_TARGET_GAP`、`GATE_RACE_CLASH`、**闸门 72h 处方降级**、**实际质量课间隔** |
 | `test_render.py` | 计划/单日/周/日报渲染、缺失日期、计划 vs 实际 |
 | `test_race.py` | 半马/10K/5K 热调整、Riegel、配速分段、目标可行性、耐力缺口、非法输入拒绝 |
-| `test_db.py` | 时间窗、负荷/ACWR、PB、最长跑、健康汇总与疼痛透传、无库降级 |
+| `test_db.py` | 时间窗、负荷/ACWR、PB、最长跑、健康汇总与疼痛透传、无库降级、**实际质量课识别**（Z4+Z5 占比与绝对分钟双闸门、无分区时回落 load/km） |
 | `test_docs.py` | 文档一致性契约：护栏数字与 21 个冲突代码必须出现在 SKILL.md |
 
 测试不依赖真实 Garmin 会话，也不依赖生产库；fixtures 在 `tests/fixtures/`。

@@ -1,6 +1,8 @@
 import datetime as dt
 import sqlite3
 
+import pytest
+
 from garmin_coach.db import Database, summarize_wellness
 
 ACTIVITY_COLUMNS = [
@@ -144,3 +146,60 @@ def test_missing_database_degrades_gracefully(tmp_path):
         assert db.load_summary() == {"available": False}
         assert db.personal_best(21.0975) is None
         assert db.longest_run() is None
+
+
+# ------------------------------------- actual quality detection (P1 v2.3)
+def test_quality_share_needs_zones():
+    from garmin_coach.db import quality_share
+
+    assert quality_share({"time_in_hr_zone": None}) is None
+    assert quality_share({"time_in_hr_zone": "[1,2,3]"}) is None  # fewer than 5 zones
+    assert quality_share({"time_in_hr_zone": "[0,0,0,0,0]"}) is None
+
+
+def test_quality_share_reads_json_text_and_list():
+    from garmin_coach.db import quality_share
+
+    assert quality_share({"time_in_hr_zone": "[1090,958,324,747,403]"}) == pytest.approx(
+        (747 + 403) / 3522.0
+    )
+    assert quality_share({"time_in_hr_zone": [10, 10, 10, 10, 10]}) == pytest.approx(0.4)
+
+
+def test_is_quality_activity_separates_threshold_from_long_run():
+    """12/09 5x1km (32.7% Z4+Z5) is quality; 12/12 long run (6.4%) is not."""
+    from garmin_coach.db import is_quality_activity
+
+    threshold = {"time_in_hr_zone": "[1090,958,324,747,403]", "distance": 10.2, "training_load": 78}
+    long_run = {"time_in_hr_zone": "[4118,960,399,372,0]", "distance": 16.12, "training_load": 130}
+    assert is_quality_activity(threshold) is True
+    assert is_quality_activity(long_run) is False
+
+
+def test_is_quality_activity_uses_absolute_hard_minutes():
+    """A short race-pace block inside a long run still counts as a stimulus."""
+    from garmin_coach.db import is_quality_activity
+
+    row = {"time_in_hr_zone": "[3000, 600, 200, 500, 100]", "distance": 18.0, "training_load": 140}
+    # 600 s = 10 min hard, share only 13.6% -> passes on both gates
+    assert is_quality_activity(row) is True
+
+
+def test_is_quality_activity_falls_back_to_load_per_km_without_zones():
+    from garmin_coach.db import is_quality_activity
+
+    assert is_quality_activity({"time_in_hr_zone": None, "distance": 10.0, "training_load": 95}) is True
+    assert is_quality_activity({"time_in_hr_zone": None, "distance": 10.0, "training_load": 45}) is False
+    assert is_quality_activity({"time_in_hr_zone": None, "distance": 0, "training_load": 0}) is False
+
+
+def test_last_quality_run_skips_easy_runs(tmp_path):
+    """The plan is not evidence; the database is."""
+    db_path = tmp_path / "q.db"
+    make_db(db_path)
+    with Database(str(db_path)) as db:
+        found = db.last_quality_run(before=dt.date(2026, 12, 2), lookback_days=60)
+    # Activity 2 (2026-11-29, threshold, load/km 9.6, no zones) is the newest
+    # quality run before 12/02; 12/01's recovery run must not win.
+    assert found is not None
+    assert found["activity_id"] == 2

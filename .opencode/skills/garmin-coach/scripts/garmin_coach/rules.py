@@ -954,6 +954,7 @@ def build_prescription(
     actual_activities: Optional[List[Dict[str, Any]]] = None,
     recent_longest_km: Optional[float] = None,
     recent_weekly_km: Optional[float] = None,
+    last_quality_activity: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     day = find_day(plan, date_str)
     workouts = (day or {}).get("workouts") or []
@@ -1211,12 +1212,71 @@ def build_prescription(
         easy = [w for w in running if not w.get("is_quality") and not w.get("is_long")]
         full_strength = [w for w in strength if not _is_activation(w)]
 
+        # A gate is a measurement, and a measurement needs a clean 72 h.  The
+        # conflict engine already reports GATE_CONFLICT, but a report is not a
+        # prescription: without this branch 12/17 (48 h before the 12/19 gate)
+        # still opened a full 4x4 threshold session.  The gate wins.
+        if quality and gate_date and today:
+            hours_to_gate = (gate_date - today).days * 24
+            if 0 < hours_to_gate <= guardrails.gate_quality_buffer_hours:
+                result["decision"] = "downgrade"
+                result["headline"] = "闸门前 %d 小时：质量课改为轻松跑" % hours_to_gate
+                result["prescription"] = _easy_prescription(
+                    guardrails,
+                    distance_km=4.0 if recovery.get("level") != "green" else 5.0,
+                    recovery=recovery.get("level") != "green",
+                )
+                result["reasons"].append(
+                    "%s 距 %s 闸门只有 %d 小时；P1 要求测前 %d 小时无质量课。"
+                    % (
+                        date_str,
+                        guardrails.gate_test_date,
+                        hours_to_gate,
+                        guardrails.gate_quality_buffer_hours,
+                    )
+                )
+                result["reasons"].append(
+                    "闸门是可顺延的测量，质量课可以顺延；把这次强度课放到 %s 之后。"
+                    % guardrails.gate_test_date
+                )
+                _add_strength_note(
+                    result["prescription"],
+                    full_strength,
+                    quality=False,
+                    recovery_ok=recovery.get("level") == "green",
+                )
+                return result
+
         if quality:
             previous_quality = _previous_quality(plan, date_str, guardrails)
+            prev_gap_days = None
+            prev_label = None
             if previous_quality:
                 prev_date = parse_date(previous_quality.get("calendar_date"))
                 cur_date = parse_date(date_str)
-                gap_days = (cur_date - prev_date).days if prev_date and cur_date else 0
+                prev_gap_days = (cur_date - prev_date).days if prev_date and cur_date else 0
+                prev_label = "计划 %s「%s」" % (
+                    previous_quality.get("calendar_date"),
+                    previous_quality.get("name"),
+                )
+            # The plan is not evidence of training.  A quality session that was
+            # actually run but has since scrolled out of the materialized plan
+            # (Garmin only keeps two weeks) must still count toward the 10-day
+            # spacing, otherwise the spacing rule silently stops working.
+            if last_quality_activity:
+                act_date = parse_date(str(last_quality_activity.get("start_time_local") or "")[:10])
+                cur_date = parse_date(date_str)
+                if act_date and cur_date:
+                    act_gap = (cur_date - act_date).days
+                    if prev_gap_days is None or act_gap < prev_gap_days:
+                        prev_gap_days = act_gap
+                        prev_label = "实际 %s「%s」" % (
+                            act_date.isoformat(),
+                            last_quality_activity.get("workout_name")
+                            or last_quality_activity.get("name")
+                            or "质量跑",
+                        )
+            if prev_gap_days is not None and prev_gap_days < guardrails.quality_spacing_days:
                 result["decision"] = "downgrade"
                 result["headline"] = "质量课间隔不足 %d 天：改为轻松跑" % guardrails.quality_spacing_days
                 result["prescription"] = _easy_prescription(
@@ -1225,8 +1285,8 @@ def build_prescription(
                     recovery=recovery.get("level") != "green",
                 )
                 result["reasons"].append(
-                    "上次质量课是 %s「%s」，距今 %d 天；P1 要求 ≥%d 天。"
-                    % (previous_quality.get("calendar_date"), previous_quality.get("name"), gap_days, guardrails.quality_spacing_days)
+                    "上次质量课是 %s，距今 %d 天；P1 要求 ≥%d 天。"
+                    % (prev_label, prev_gap_days, guardrails.quality_spacing_days)
                 )
                 result["reasons"].append("今天不做第二次质量刺激；轻松跑或恢复跑即可。")
                 _add_strength_note(result["prescription"], full_strength, quality=False, recovery_ok=recovery.get("level") == "green")

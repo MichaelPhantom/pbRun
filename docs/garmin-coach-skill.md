@@ -147,7 +147,7 @@ Chrome (CDP 9994)
 
 ```bash
 python3 -m pytest .opencode/skills/garmin-coach/tests -q
-# 97 passed
+# 117 passed
 ```
 
 覆盖：配速换算、休息日、冲刺/力量课归一化、周统计、目标不匹配、灰区、
@@ -326,6 +326,63 @@ easy/strength 覆盖 Garmin 质量课与休息日、力量日绕过 Garmin 冲�
 八条 `test_rules.py`（critical 级别、10K 等效 info、窗口外静默、过去静默、闸门冲突、
 基准一致性、空日历不改行为）+ 三条 `test_docs.py`（命令与代码在文档里、缺口数字、
 默认值合理性）。
+
+### 8.13 上游改了一个字符串，两条规则同时失效
+
+**现象**：12/14 重新登录后抓到的新计划里，Garmin 把阈值课的 `trainingEffectLabel`
+从 `THRESHOLD` 改成了 `LACTATE_THRESHOLD`。代码里的 `QUALITY_EFFECTS` /
+`QUALITY_PHRASES` 还是旧值，于是 `is_quality` 静默变成 `False`。
+
+后果不是显示错，而是两条安全规则同时失声：
+
+- 12/17 那节阈值课距 12/19 闸门只有 **48 小时**，本该触发 `GATE_CONFLICT` critical；
+- 12/15 与 12/17 两节阈值课只隔 **2 天**，本该触发 `QUALITY_DENSITY`。
+
+两个都没报。计划看起来「本周 0 次质量课」，而实际排了两节。
+
+**根因**：把上游枚举值当成稳定常量。字典里查不到时 `.get(key, key)` 不抛错，
+`is_quality` 的布尔表达式也不抛错——整条链路没有一个地方会因为「不认识这个词」而失败。
+
+**修复**：补齐 `LACTATE_THRESHOLD`（effect 与 phrase 两处），并把「未收录即失败」
+写成测试：扫描 fixtures 里所有 `trainingEffectLabel` / `workoutPhrase`，任何不在
+`EFFECT_LABELS` / `PHRASE_LABELS` 里的值都让测试失败。同时把真实响应存成
+`fixtures/workout_lactate_threshold.json`，断言它必须判为质量课——已验证把
+`LACTATE_THRESHOLD` 从集合里删掉后该测试确实失败。
+
+### 8.14 冲突报了，处方照开
+
+**现象**：`GATE_CONFLICT` 正确报出「12/17 距闸门 48 小时」，但 `gc.py brief --date
+2026-12-17` 的处方仍然是完整的 `4×4min @178`。报警和处方是两条独立路径，只有前者读了
+闸门缓冲。
+
+**根因**：`build_prescription` 里只有「当天是闸门」「闸门前一天」两个分支，没有
+「闸门前 72 小时」。规则引擎知道，处方层不知道。
+
+**修复**：在 `build_prescription` 的 quality 分支最前面加闸门缓冲判断：距闸门
+`0 < hours <= gate_quality_buffer_hours` 时降级为 5km 轻松（恢复非绿灯 4km），并在
+`reasons` 写明「距闸门 N 小时，P1 要求 72 小时无质量课」。闸门是可顺延的测量，
+质量课可以顺延——所以让闸门赢。
+
+### 8.15 计划不是训练记录
+
+**现象**：12/09 实际跑了一节 `VO2max 5×1km`（Z4+Z5 占 32.7%），但 12/15 的处方仍说
+「距上次质量课 ≥10 天」。原因是 `_previous_quality()` 只遍历计划里的课，而 Garmin
+只物化两周；12/09 那节早已滚出计划窗口。
+
+**根因**：把「计划里有什么」当成「实际练了什么」。这在本项目已经出现过一次
+（8.11 P1 周期化），是同一个认知错误的第二次发作。
+
+**修复**：新增 `Database.last_quality_run()`，直接看实际活动：Z4+Z5 占比 ≥10%
+**或** 绝对时长 ≥8 分钟即判为质量课；没有分区数据时回落到 `load/km ≥ 9.0`。
+`build_prescription` 同时取「计划内的上次质量课」和「实际的上次质量课」，取更近的那个。
+
+**注意**：`ACTIVITY_COLUMNS` 原本不含 `time_in_hr_zone`，第一版实现因此拿不到分区、
+退化成 load/km 并误判 12/09。已补进列清单——这也是「字段没查出来不会报错，只会静默
+走兜底」的又一个例子。
+
+**防线**：`test_model.py` 2 条（标签漂移 + fixtures 未收录即失败）、
+`test_rules.py` 4 条（闸门 72h 降级、72h 外不误伤、实际质量课阻断间隔、间隔外不阻断）、
+`test_db.py` 6 条（分区解析、双闸门、绝对分钟、无分区回落、零距离、真实库跳过轻松跑）。
 
 ## 9. 已知边界
 

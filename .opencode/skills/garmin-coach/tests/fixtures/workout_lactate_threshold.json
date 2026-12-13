@@ -1,0 +1,62 @@
+{
+  "workoutUuid": "1b232b08-6470-48b0-acfb-33231b601010",
+  "workoutName": "乳酸阈值",
+  "sportType": {
+    "sportTypeKey": "running"
+  },
+  "estimatedDurationInSecs": 2100,
+  "trainingEffectLabel": "LACTATE_THRESHOLD",
+  "workoutPhrase": "LACTATE_THRESHOLD",
+  "description": "15:00@4:35/km",
+  "workoutSegments": [
+    {
+      "workoutSteps": [
+        {
+          "type": "ExecutableStepDTO",
+          "stepType": {
+            "stepTypeKey": "warmup"
+          },
+          "endCondition": {
+            "conditionTypeKey": "time"
+          },
+          "endConditionValue": 600.0,
+          "targetType": {
+            "workoutTargetTypeKey": "pace.zone"
+          },
+          "targetValueOne": 3.138,
+          "targetValueTwo": 2.777
+        },
+        {
+          "type": "ExecutableStepDTO",
+          "stepType": {
+            "stepTypeKey": "interval"
+          },
+          "endCondition": {
+            "conditionTypeKey": "time"
+          },
+          "endConditionValue": 900.0,
+          "targetType": {
+            "workoutTargetTypeKey": "pace.zone"
+          },
+          "targetValueOne": 3.805,
+          "targetValueTwo": 3.527
+        },
+        {
+          "type": "ExecutableStepDTO",
+          "stepType": {
+            "stepTypeKey": "cooldown"
+          },
+          "endCondition": {
+            "conditionTypeKey": "time"
+          },
+          "endConditionValue": 600.0,
+          "targetType": {
+            "workoutTargetTypeKey": "pace.zone"
+          },
+          "targetValueOne": 3.138,
+          "targetValueTwo": 2.777
+        }
+      ]
+    }
+  ]
+}

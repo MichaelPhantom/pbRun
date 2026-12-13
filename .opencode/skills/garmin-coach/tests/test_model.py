@@ -106,3 +106,65 @@ def test_week_stats():
     assert week["long_runs"] == 1
     assert week["rest_days"] == 2
     assert week["running_km"] == 37.12
+
+
+# ------------------------------------------ label drift (P1 v2.3)
+def test_lactate_threshold_is_classified_as_quality():
+    """Garmin renamed THRESHOLD -> LACTATE_THRESHOLD on 2026-12-14.
+
+    A missing label is not cosmetic: `is_quality` silently became False, so the
+    gate 72 h buffer and the 10-day spacing rule both stopped firing on the
+    exact week they were needed.
+    """
+    from garmin_coach.model import QUALITY_EFFECTS, QUALITY_PHRASES, normalize_workout
+
+    assert "LACTATE_THRESHOLD" in QUALITY_EFFECTS
+    assert "LACTATE_THRESHOLD" in QUALITY_PHRASES
+
+    payload = json.loads(
+        (FIXTURES / "workout_lactate_threshold.json").read_text(encoding="utf-8")
+    )
+    normalized = normalize_workout(payload, payload)
+    assert normalized["is_quality"] is True
+    assert normalized["effect_label"] == "乳酸阈值"
+    assert normalized["phrase_label"] == "乳酸阈值"
+    # The real session is 15:00 @ 4:23-4:44/km inside a 35:00 run.
+    assert normalized["steps"][1]["duration_sec"] == 900
+    assert normalized["projected_distance_km"] > 6.0
+
+
+def test_every_effect_in_fixtures_is_labelled():
+    """Guard against the next silent rename: an unlabelled effect is a bug.
+
+    Scans the fixtures (which ship with the repo, so CI actually exercises this)
+    rather than the local cache, which is machine-specific.
+    """
+    from garmin_coach.model import EFFECT_LABELS, PHRASE_LABELS
+
+    effects, phrases = set(), set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "trainingEffectLabel" and isinstance(value, str):
+                    effects.add(value)
+                elif key == "workoutPhrase" and isinstance(value, str):
+                    phrases.add(value)
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    files = 0
+    for path in FIXTURES.glob("*.json"):
+        files += 1
+        walk(json.loads(path.read_text(encoding="utf-8")))
+    assert files > 0
+
+    unknown_effects = effects - set(EFFECT_LABELS) - {"INVALID"}
+    assert not unknown_effects, "unlabelled effects: %s" % sorted(unknown_effects)
+    unknown_phrases = {
+        p for p in phrases if p and not p.startswith(("STRENGTH_", "EASY_WEEK_LOAD_"))
+    } - set(PHRASE_LABELS)
+    assert not unknown_phrases, "unlabelled phrases: %s" % sorted(unknown_phrases)

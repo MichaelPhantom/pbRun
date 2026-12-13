@@ -653,3 +653,87 @@ def test_race_calendar_uses_the_10k_pb_when_given():
     assert "3.8" in critical[0]["detail"]
     assert "5.3" not in critical[0]["detail"]
     assert "46:20" in critical[0]["detail"]
+
+
+# --------------------------------- gate buffer + actual quality (P1 v2.3)
+def _gate_plan_with_quality(gate_date, quality_date):
+    """A plan with one quality run on `quality_date` and a gate on `gate_date`."""
+    plan = copy.deepcopy(load_plan())
+    for workout in iter_workouts(plan):
+        workout["is_quality"] = False
+    day = None
+    for candidate in plan["days"]:
+        if candidate["date"] == quality_date:
+            day = candidate
+            break
+    if day is None:
+        day = {"date": quality_date, "workouts": []}
+        plan["days"].append(day)
+    day["workouts"] = [
+        {
+            "sport": "running",
+            "name": "乳酸阈值",
+            "is_quality": True,
+            "is_long": False,
+            "target_label": "4:23–4:44/km",
+            "duration_label": "35:00",
+            "projected_distance_km": 6.8,
+        }
+    ]
+    return plan
+
+
+def test_gate_72h_buffer_downgrades_quality():
+    """12/17 is 48 h before the 12/19 gate: a report is not a prescription."""
+    g = Guardrails(gate_test_date="2026-12-19")
+    plan = _gate_plan_with_quality("2026-12-19", "2026-12-17")
+    result = build_prescription(plan, "2026-12-17", recovery_status(wellness("green"), g), g)
+    assert result["decision"] == "downgrade"
+    assert "闸门前 48 小时" in result["headline"]
+    assert result["prescription"]["type"] == "easy_run"
+    assert any("72 小时" in reason for reason in result["reasons"])
+
+
+def test_gate_buffer_does_not_touch_quality_outside_72h():
+    g = Guardrails(gate_test_date="2026-12-19")
+    plan = _gate_plan_with_quality("2026-12-19", "2026-12-15")
+    result = build_prescription(plan, "2026-12-15", recovery_status(wellness("green"), g), g)
+    assert result["decision"] == "quality"
+
+
+def test_actual_quality_activity_blocks_spacing():
+    """Garmin only materializes two weeks; a real 12/09 session still counts."""
+    g = Guardrails(quality_spacing_days=10)
+    plan = _gate_plan_with_quality("2026-12-19", "2026-12-15")
+    result = build_prescription(
+        plan,
+        "2026-12-15",
+        recovery_status(wellness("green"), g),
+        g,
+        last_quality_activity={
+            "activity_id": 670828223,
+            "start_time_local": "2026-12-09T18:00:00.000",
+            "workout_name": "VO2max 5×1km",
+            "distance": 10.2,
+            "training_load": 78,
+        },
+    )
+    assert result["decision"] == "downgrade"
+    assert "实际 2026-12-09" in result["reasons"][0]
+    assert "6 天" in result["reasons"][0]
+
+
+def test_actual_quality_outside_spacing_does_not_block():
+    g = Guardrails(quality_spacing_days=10)
+    plan = _gate_plan_with_quality("2026-12-19", "2026-12-15")
+    result = build_prescription(
+        plan,
+        "2026-12-15",
+        recovery_status(wellness("green"), g),
+        g,
+        last_quality_activity={
+            "start_time_local": "2026-12-01T07:00:00.000",
+            "workout_name": "基础训练",
+        },
+    )
+    assert result["decision"] == "quality"

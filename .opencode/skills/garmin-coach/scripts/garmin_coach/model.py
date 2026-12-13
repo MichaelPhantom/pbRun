@@ -32,6 +32,7 @@ EFFECT_LABELS = {
     "RECOVERY": "恢复",
     "TEMPO": "节奏",
     "THRESHOLD": "阈值",
+    "LACTATE_THRESHOLD": "乳酸阈值",
     "VO2MAX": "最大摄氧",
     "SPEED": "速度",
     "ANAEROBIC": "无氧",
@@ -45,6 +46,7 @@ PHRASE_LABELS = {
     "FORCED_REST": "强制休息",
     "LONG_WORKOUT": "长距离",
     "ANAEROBIC_SPEED": "无氧速度",
+    "LACTATE_THRESHOLD": "乳酸阈值",
     "STRENGTH_PRE_RUN_ACTIVATION_7_1_RUNNING_BODYWEIGHT": "跑前激活（自重）",
     "STRENGTH_TOTAL_BODY_CIRCUIT_12_GENERIC_BODYWEIGHT": "全身循环（自重）",
 }
@@ -99,8 +101,13 @@ EXERCISE_LABELS = {
     "SUPERMAN": "超人式",
 }
 
-QUALITY_EFFECTS = {"TEMPO", "THRESHOLD", "VO2MAX", "SPEED", "ANAEROBIC"}
-QUALITY_PHRASES = {"ANAEROBIC_SPEED", "TEMPO", "THRESHOLD", "VO2MAX"}
+# Garmin renames its own labels over time (2026-12-14: "LACTATE_THRESHOLD" was
+# introduced for threshold work, replacing "THRESHOLD").  A missing label is not
+# cosmetic: is_quality silently becomes False, which makes the gate 72 h buffer
+# and the 10-day quality spacing stop firing.  Keep this set a superset and let
+# tests assert every effect seen in fixtures is classified.
+QUALITY_EFFECTS = {"TEMPO", "THRESHOLD", "LACTATE_THRESHOLD", "VO2MAX", "SPEED", "ANAEROBIC"}
+QUALITY_PHRASES = {"ANAEROBIC_SPEED", "TEMPO", "THRESHOLD", "LACTATE_THRESHOLD", "VO2MAX"}
 
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 

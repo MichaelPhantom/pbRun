@@ -14,6 +14,7 @@ Units (same as the rest of pbRun):
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import os
 import sqlite3
 from pathlib import Path
@@ -58,6 +59,7 @@ ACTIVITY_COLUMNS = [
     "total_training_effect",
     "garmin_vo2max",
     "workout_name",
+    "time_in_hr_zone",
 ]
 
 
@@ -291,6 +293,113 @@ class Database:
         except Exception:
             return None
         return float(row[0]) if row and row[0] is not None else None
+
+    def last_quality_run(
+        self,
+        before: Optional[_dt.date] = None,
+        lookback_days: int = 60,
+    ) -> Optional[Dict[str, Any]]:
+        """Most recent run that actually spent real time in Z4/Z5.
+
+        The plan is not evidence of training.  Garmin's adaptive plan rewrites
+        itself, and a skipped quality session still sits in the plan with
+        `status != COMPLETED` — reading the plan alone made an 8-day gap between
+        12/01 and 12/09 look like a legal 10-day spacing.  This looks at what
+        was actually run: >= 10% of moving time in Z4+Z5, or >= 8 min there.
+
+        Zone boundaries come from each activity's own `hr_zone_boundaries`, so
+        a drifting LTHR does not need a global constant here.
+        """
+        if self.conn is None:
+            return None
+        before = before or _dt.date.today()
+        start = before - _dt.timedelta(days=lookback_days)
+        running_clause = "(%s)" % ",".join("'%s'" % t for t in RUNNING_TYPES)
+        available = _table_columns(self.conn, "activities")
+        if not available:
+            return None
+        columns = [
+            "activity_id",
+            "start_time_local",
+            "name",
+            "distance",
+            "duration",
+            "average_heart_rate",
+            "max_heart_rate",
+            "training_load",
+            "time_in_hr_zone",
+            "workout_name",
+        ]
+        try:
+            rows = self.conn.execute(
+                "SELECT %s FROM activities WHERE activity_type IN %s "
+                "AND date(start_time_local) >= date(?) AND date(start_time_local) < date(?) "
+                "ORDER BY start_time_local DESC" % (_select(columns, available), running_clause),
+                (start.isoformat(), before.isoformat()),
+            ).fetchall()
+        except Exception:
+            return None
+        for row in rows:
+            data = dict(row)
+            if is_quality_activity(data):
+                return data
+        return None
+
+
+def _zone_seconds(raw: Any) -> List[float]:
+    """Parse `time_in_hr_zone` into a list of seconds (JSON text or list)."""
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:
+            return []
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out = []  # type: List[float]
+    for value in raw:
+        try:
+            out.append(float(value or 0))
+        except (TypeError, ValueError):
+            out.append(0.0)
+    return out
+
+
+def quality_share(row: Dict[str, Any]) -> Optional[float]:
+    """Fraction of measured time spent in Z4+Z5, or None when zones are absent."""
+    zones = _zone_seconds(row.get("time_in_hr_zone"))
+    total = sum(zones)
+    if len(zones) < 5 or total <= 0:
+        return None
+    return (zones[3] + zones[4]) / total
+
+
+def is_quality_activity(row: Dict[str, Any], min_share: float = 0.10, min_seconds: float = 480) -> bool:
+    """Did this run actually contain a quality stimulus?
+
+    Two independent gates, because a single one mislabels both ends:
+
+    * share — >= 10% of time in Z4+Z5 (a 4x4 session is ~16 of 50 min = 32%);
+    * absolute — >= 8 min in Z4+Z5 (a short race-pace block in a long run).
+
+    A long run that drifts into Z4 for 6% is aerobic work, not a quality
+    session; 12/09's 5x1km at 32.7% is unmistakably one.  When zones are
+    missing (indoor runs without a strap) fall back to training load per km,
+    which is the only signal left — and say so via the caller's reason text.
+    """
+    share = quality_share(row)
+    if share is None:
+        load = row.get("training_load")
+        km = row.get("distance")
+        try:
+            per_km = float(load or 0) / float(km or 0)
+        except (TypeError, ValueError, ZeroDivisionError):
+            return False
+        return per_km >= 9.0
+    zones = _zone_seconds(row.get("time_in_hr_zone"))
+    hard = zones[3] + zones[4]
+    return share >= min_share or hard >= min_seconds
 
 
 def summarize_wellness(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
