@@ -129,8 +129,27 @@ class Guardrails:
     # "rest".  Keep this in sync with references/training-plan.md.
     p1_sessions: Dict[str, str] = field(default_factory=dict)
 
+    # ------------------------------------------------------ race calendar (P1)
+    # Planned races, keyed by ISO date:
+    #   {"distance": "half", "goal_sec": 5940, "label": "1:39:00",
+    #    "condition": "只在 2027-01-31 10K ≤43:30 时启用"}
+    # `goal_sec` is the *execution* target for that date, not the 12-month
+    # ambition.  `gc.py goals` and RACE_TARGET_GAP judge it against the current
+    # PB, so a wish cannot silently become a race plan.
+    race_calendar: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    race_horizon_days: int = 120           # only judge races inside this window
+    race_stretch_ratio: float = 1.5        # x historical progress -> warn
+    race_unrealistic_ratio: float = 3.0    # x historical progress -> critical
+    gate_race_buffer_days: int = 14        # a gate this close to a race is void
+
     # ---------------------------------------------------------- goal realism
     goal_tolerance_sec: int = 300
+    # 2025-11-29 -> 2026-10-18: 10K -2:58 in 11 months, about 3.7 s/week.
+    historical_progress_sec_per_week: float = 3.7
+    # 10K 45:20 -> Riegel half 1:40:01, actual half 1:45:42: 3:41 of endurance
+    # gap that a 10K time does not buy.  Subtracted before converting a half
+    # target into a required 10K.
+    half_endurance_gap_sec: int = 221
 
     # A base run whose midpoint is faster than this is "grey zone" for this
     # athlete.  The true easy band is 6:35-6:45 / HR<=133.
@@ -333,6 +352,123 @@ def quality_dose(
 
 
 # ------------------------------------------------------------------ conflicts
+def _race_calendar_conflicts(
+    guardrails: Guardrails,
+    current_half_pb: Optional[Dict[str, Any]],
+    today: _dt.date,
+    current_10k_pb: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Judge every race inside the planning horizon, plus gate/race clashes.
+
+    Kept here rather than in ``race.py`` so the conflict engine stays free of
+    circular imports: ``race.py`` imports ``Guardrails`` from this module.
+
+    The gap is measured on the 10K scale, so the ability basis must be a 10K
+    equivalent too.  Passing the half PB would subtract the endurance gap twice
+    and turn a 3.8x verdict into 5.3x.  ``current_10k_pb`` wins when given; the
+    half PB is only a fallback so the function still works with one input.
+    """
+    from .race import assess_race_goal  # local import
+
+    conflicts = []  # type: List[Dict[str, Any]]
+    if not guardrails.race_calendar:
+        return conflicts
+
+    distance_label = {"half": "半马", "10k": "10K", "5k": "5K"}
+    basis_pb = current_10k_pb or current_half_pb
+
+    gate_date = parse_date(guardrails.gate_test_date)
+    for date_str, entry in sorted(guardrails.race_calendar.items()):
+        race_date = parse_date(date_str)
+        if not race_date:
+            continue
+        days = (race_date - today).days
+        if days < 0 or days > guardrails.race_horizon_days:
+            continue
+
+        distance = entry.get("distance") or "half"
+        goal_sec = entry.get("goal_sec")
+        label = entry.get("label") or (
+            "%d:%02d:%02d" % (int(goal_sec) // 3600, (int(goal_sec) % 3600) // 60, int(goal_sec) % 60)
+            if goal_sec
+            else "-"
+        )
+
+        # A gate measurement one or two weeks before a race cannot be executed:
+        # the gate needs a rested morning, the race needs a taper.  Flag it
+        # instead of silently keeping an impossible calendar.
+        if gate_date and 0 <= (race_date - gate_date).days <= guardrails.gate_race_buffer_days:
+            conflicts.append(
+                _conflict(
+                    "GATE_RACE_CLASH",
+                    "warn",
+                    "闸门与比赛日期冲突",
+                    "%s 的 %s 距 %s 闸门只有 %d 天；闸门要求全休前置，比赛要求减量。"
+                    % (date_str, label, guardrails.gate_test_date, (race_date - gate_date).days),
+                    "把闸门提前到比赛前 %d 天以上，或赛后顺延；两者不能排在同一周。"
+                    % (guardrails.gate_race_buffer_days + 1),
+                    date_str,
+                )
+            )
+
+        if not goal_sec or not basis_pb or not basis_pb.get("duration_sec"):
+            continue
+        try:
+            verdict = assess_race_goal(
+                goal_sec, distance, race_date, today, basis_pb, guardrails
+            )
+        except ValueError:
+            continue
+
+        if verdict["verdict"] == "achievable":
+            continue
+        severity = "critical" if verdict["verdict"] == "unrealistic" else "warn"
+        conflicts.append(
+            _conflict(
+                "RACE_TARGET_GAP",
+                severity,
+                "比赛目标高于当前能力与历史进步速度",
+                "%s %s 目标 %s（%s/km），当前 PB %s，按 10K 等效差 %s；"
+                "剩 %.1f 周，需要 %.1f 秒/周，历史 %.1f 秒/周（%.2fx）。"
+                % (
+                    date_str,
+                    distance_label.get(verdict["distance"], verdict["distance"]),
+                    verdict["goal_label"],
+                    _pace(verdict["goal_pace_sec"]),
+                    verdict["current_pb"].get("time_label") if verdict.get("current_pb") else "-",
+                    _format_gap(-int(verdict["gap_sec"])),
+                    verdict["weeks"],
+                    verdict["required_s_per_week"],
+                    verdict["historical_s_per_week"],
+                    verdict["ratio"],
+                ),
+                entry.get("condition")
+                or "设一个中间检查点（10K 计时）；检查点不过就按可达目标跑，不把愿望当执行目标。",
+                date_str,
+            )
+        )
+        if verdict.get("required_10k_label"):
+            conflicts.append(
+                _conflict(
+                    "RACE_TARGET_GAP",
+                    "info",
+                    "目标所需的 10K 等效",
+                    "%s %s 需要 10K %s%s。"
+                    % (
+                        date_str,
+                        label,
+                        verdict["required_10k_label"],
+                        "（已含 %.0f 秒半马耐力缺口）" % verdict["endurance_gap_sec"]
+                        if verdict.get("endurance_gap_sec")
+                        else "",
+                    ),
+                    "用 10K 计时验证，不用目标配速跑训练课。",
+                    date_str,
+                )
+            )
+    return conflicts
+
+
 def detect_conflicts(
     plan: Dict[str, Any],
     wellness: Optional[Dict[str, Any]],
@@ -341,6 +477,7 @@ def detect_conflicts(
     today: Optional[_dt.date] = None,
     recent_longest_km: Optional[float] = None,
     actual_weekly_km: Optional[Dict[str, float]] = None,
+    current_10k_pb: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     today = today or _dt.date.today()
     conflicts = []  # type: List[Dict[str, Any]]
@@ -372,6 +509,13 @@ def detect_conflicts(
                     "可以保留为目标，但不要按目标配速跑所有基础课。",
                 )
             )
+
+    # Planned races from the P1 calendar.  A race target is judged on measured
+    # ability and measured progress, never on ambition: the same arithmetic that
+    # rejected "half 1:35 in 77 days" has to run every time a date is added.
+    conflicts.extend(
+        _race_calendar_conflicts(guardrails, current_half_pb, today, current_10k_pb)
+    )
 
     # Per-workout pace / distance checks
     for workout in iter_workouts(plan):

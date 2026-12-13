@@ -43,6 +43,9 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py race --distance half --temp 
 
 # 5. 10K ↔ 半马等效校验
 python3 .opencode/skills/garmin-coach/scripts/gc.py equiv --time 46:18 --from 10k --to half
+
+# 6. 比赛目标可行性（对照 PB 与历史进步速率）
+python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 ```
 
 前置条件：
@@ -227,11 +230,37 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py equiv --time 46:18 --from 10
 - **热天心率上限不变，降的是配速。**
 - 22°C 以上目标从“PB”改成“干净完赛”；28°C 以上改成“训练课”。
 
+## 比赛目标可行性
+
+排定比赛写进 `guardrails.json` 的 `race_calendar`，用 `gc.py goals` 判定；
+不要用「感觉能到」定目标。
+
+```json
+"race_calendar": {
+  "2027-02-28": {"distance": "half", "goal_sec": 5940, "label": "1:39:00",
+                 "condition": "只在 2027-01-31 10K ≤43:30 时启用"}
+}
+```
+
+判定算法（`assess_race_goal`）：
+
+1. 半马目标先**减掉 221 秒耐力缺口**（3:41；10K 45:20 推 1:40:01，实际 1:43:42），再折 10K；
+   5K/10K 目标直接折 10K。得到「所需 10K」。
+2. 当前能力取**最强的 10K 等效**（10K PB、半马 PB、5K PB 分别折 10K 取最快），
+   避免把半马缺口算两遍。
+3. `所需速率 = (当前 10K 等效 − 所需 10K) / 剩余周数`，再除以历史 **3.7 秒/周**。
+4. ≤1.5x 可达；1.5–3x 需要中间检查点；**>3x 判不可达**（`RACE_TARGET_GAP` critical）。
+
+当前结论（2026-12-13）：2027-02-28 半马 **1:39 是 3.8x，判不可达**，现实目标
+1:44–1:45；2027-05-31 的 1:42 是 0.83x、2027-12-31 的 1:35 是 1.31x，都可达。
+
 ## 冲突代码
 
 | 代码 | 级别 | 含义 | 动作 |
 |---|---|---|---|
 | `GOAL_MISMATCH` | critical | 计划目标远高于当前 PB | 目标只作参照，按 P1 路线图 |
+| `RACE_TARGET_GAP` | critical / warn / info | 排定比赛目标高于当前能力与历史进步速率 | 设中间检查点；检查点不过按可达目标跑 |
+| `GATE_RACE_CLASH` | warn | 闸门与比赛相距 ≤14 天 | 闸门提前或赛后顺延，两者不能同周 |
 | `BASE_PACE_TOO_FAST` | critical | 基础课落在灰区 | 按 HR≤133，不追配速 |
 | `LONG_RUN_TOO_FAST` | critical | 长距离快于 5:50/km | 按 HR≤146、配速下限 |
 | `LONG_RUN_DISTANCE` | warn | 长距离不在 16–20km 区间 | 按 16–20km 执行；>20km 单独评估 |

@@ -23,6 +23,8 @@ CONFLICT_CODES = [
     "GATE_CONFLICT",
     "GATE_EVE",
     "GATE_READINESS",
+    "GATE_RACE_CLASH",
+    "RACE_TARGET_GAP",
     "RECOVERY_RED",
     "RECOVERY_AMBER",
     "QUALITY_DENSITY",
@@ -110,3 +112,29 @@ def test_five_k_segment_table_matches_code():
 def test_every_conflict_code_is_documented():
     for code in CONFLICT_CODES:
         assert code in SKILL, "SKILL.md 缺少冲突代码 %s" % code
+
+
+def test_skill_documents_race_calendar_command():
+    """A race target must be checkable, not just written in a plan file."""
+    assert "gc.py goals" in SKILL
+    assert "race_calendar" in SKILL
+    assert "RACE_TARGET_GAP" in SKILL
+    assert "GATE_RACE_CLASH" in SKILL
+    assert "assess_race_goal" in SKILL
+
+
+def test_endurance_gap_is_documented_where_it_is_encoded():
+    """10K 45:20 -> 1:40:01 Riegel vs 1:43:42 actual: 3:41 must stay visible."""
+    guardrails = Guardrails()
+    assert guardrails.half_endurance_gap_sec == 221
+    assert "221" in SKILL
+    assert "3:41" in GUARDRAILS_DOC
+    assert "3:41" in SKILL
+
+
+def test_race_calendar_defaults_are_sane():
+    guardrails = Guardrails()
+    assert guardrails.race_calendar == {}
+    assert guardrails.historical_progress_sec_per_week == 3.7
+    assert guardrails.race_stretch_ratio < guardrails.race_unrealistic_ratio
+    assert guardrails.gate_race_buffer_days >= 7

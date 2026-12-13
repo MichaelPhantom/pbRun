@@ -142,12 +142,31 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 | `strength_per_week` | `2` | 每周完整力量次数 |
 | `cadence_target` | `190` | 步频 |
 | `p1_sessions` | `{}` | P1 周期化覆盖：日期 → `long_run` / `quality` / `easy` / `strength` / `rest`；用于 Garmin 未物化或日类型不符的 P1 关键课 |
+| `race_calendar` | `{}` | 排定比赛：日期 → `{distance, goal_sec, label, condition}`；`gc.py goals` 与 `RACE_TARGET_GAP` 用它判定目标可行性 |
+| `race_horizon_days` | `120` | 只判定这个窗口内的比赛，避免远期愿望每天报警 |
+| `race_stretch_ratio` / `race_unrealistic_ratio` | `1.5` / `3.0` | 所需速率 ÷ 历史速率的告警 / 判不可达阈值 |
+| `gate_race_buffer_days` | `14` | 闸门与比赛的最近允许间隔；更近则 `GATE_RACE_CLASH` |
+| `historical_progress_sec_per_week` | `3.7` | 实测进步速率（10K 12 个月 -2:58） |
+| `half_endurance_gap_sec` | `221` | 10K 推半马时 10K 买不到的耐力缺口（3:41）；折 10K 前先减 |
 
 `p1_sessions` 是唯一允许覆盖 Garmin 日类型的入口，只钉 P1 关键课（长距离、阈值、
 轻松、力量、全休），不要把每节轻松跑都写进去。当前块：12/06 长距离、12/07 力量、
 12/08 轻松、12/09 阈值 #1、12/10 力量、12/11 轻松、12/12 长距离。
 它和 `references/training-plan.md` 必须同步改；`gc.py brief` 会在 `reasons` 里写明
 “P1 计划把某日定为……”，不会静默替换。
+
+`race_calendar` 是排定比赛的事实源，只写**执行目标**（不是 12 个月雄心）：
+
+```json
+"race_calendar": {
+  "2027-02-28": {"distance": "half", "goal_sec": 5940, "label": "1:39:00",
+                 "condition": "只在 2027-01-31 10K ≤43:30 时启用"}
+}
+```
+
+`gc.py goals` 用 10K 等效差 ÷ 剩余周数 ÷ `historical_progress_sec_per_week` 判定；
+半马目标先减 `half_endurance_gap_sec`，避免把 10K 速度当成半马耐力。
+`race_horizon_days` 之外的比赛不判定（远期愿望每天报警会让人麻木）。
 
 不写这个文件时用默认值。改完后 `gc.py brief` 立即生效，不需要重新 fetch。
 
@@ -161,6 +180,9 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 # 06:10 出日报（等健康数据同步完成）
 10 6 * * * cd /home/ubuntu/project/pbRun && /usr/bin/python3 .opencode/skills/garmin-coach/scripts/gc.py brief >> /home/ubuntu/.cache/garmin-coach/brief.log 2>&1
+
+# 06:15 比赛目标可行性（有排定比赛时才有输出，空的日历不报警）
+15 6 * * * cd /home/ubuntu/project/pbRun && /usr/bin/python3 .opencode/skills/garmin-coach/scripts/gc.py goals >> /home/ubuntu/.cache/garmin-coach/goals.log 2>&1
 ```
 
 注意：
@@ -193,21 +215,21 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```bash
 cd /home/ubuntu/project/pbRun
-python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 74 passed
+python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 96 passed
 ```
 
-同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 104 例）。
+同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 127 例）。
 
 覆盖：
 
 | 文件 | 内容 |
 |---|---|
 | `test_model.py` | 配速换算、计划元数据、休息日、基础课、冲刺课、力量课、周统计 |
-| `test_rules.py` | 目标不匹配、灰区、长距离距离/配速与黄灯剂量、闸门冲突、GATE_READINESS、恢复三灯与空指标、疼痛、G1 前置顺延、质量剂量与已完成课间隔、P1 周期化覆盖、力量激活、同日力量提示 |
+| `test_rules.py` | 目标不匹配、灰区、长距离距离/配速与黄灯剂量、闸门冲突、GATE_READINESS、恢复三灯与空指标、疼痛、G1 前置顺延、质量剂量与已完成课间隔、P1 周期化覆盖、力量激活、同日力量提示、`RACE_TARGET_GAP`、`GATE_RACE_CLASH` |
 | `test_render.py` | 计划/单日/周/日报渲染、缺失日期、计划 vs 实际 |
-| `test_race.py` | 半马/10K/5K 热调整、Riegel、配速分段、目标可行性、非法输入拒绝 |
+| `test_race.py` | 半马/10K/5K 热调整、Riegel、配速分段、目标可行性、耐力缺口、非法输入拒绝 |
 | `test_db.py` | 时间窗、负荷/ACWR、PB、最长跑、健康汇总与疼痛透传、无库降级 |
-| `test_docs.py` | 文档一致性契约：护栏数字与 19 个冲突代码必须出现在 SKILL.md |
+| `test_docs.py` | 文档一致性契约：护栏数字与 21 个冲突代码必须出现在 SKILL.md |
 
 测试不依赖真实 Garmin 会话，也不依赖生产库；fixtures 在 `tests/fixtures/`。
 

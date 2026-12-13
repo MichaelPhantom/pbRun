@@ -26,6 +26,7 @@ cd /home/ubuntu/project/pbRun
 python3 .opencode/skills/garmin-coach/scripts/gc.py doctor   # 连通性体检
 python3 .opencode/skills/garmin-coach/scripts/gc.py fetch    # 抓计划（每天会变）
 python3 .opencode/skills/garmin-coach/scripts/gc.py brief --date 2026-12-01
+python3 .opencode/skills/garmin-coach/scripts/gc.py goals    # 比赛目标可行性
 ```
 
 前置条件：
@@ -74,7 +75,8 @@ Chrome (CDP 9994)
 | 4 | 质量课剂量 | 每 10 天 1 次；全量 4×4min、黄灯 3×4min、红灯跳过 |
 | 5 | 力量 | 每周 2 次；质量课前 48h 不做；跑前激活不算 |
 | 6 | 跑量 | 月 ≤200km、周 44–46km；长距离 16–20km 且 ≤45% 周量 |
-| 7 | Garmin 配速/目标 | 只作参照 |
+| 7 | 比赛目标可行性 | 目标折 10K（半马先减 221 秒缺口）÷ 剩余周数 ÷ 历史 3.7 秒/周；>3x 判不可达 |
+| 8 | Garmin 配速/目标 | 只作参照 |
 
 恢复三灯（用最近一条 `daily_wellness`，日报标数据日期）：
 
@@ -145,14 +147,15 @@ Chrome (CDP 9994)
 
 ```bash
 python3 -m pytest .opencode/skills/garmin-coach/tests -q
-# 74 passed
+# 97 passed
 ```
 
 覆盖：配速换算、休息日、冲刺/力量课归一化、周统计、目标不匹配、灰区、
 闸门冲突/闸门前夜/`GATE_READINESS`、恢复三灯与空指标、疼痛、G1 前置顺延、
 质量剂量（4×4/3×4/12min/跳过）与已完成课间隔、P1 周期化覆盖、力量激活、同日力量提示、
 长距离距离/占比/黄灯剂量、半马/10K/5K 热调整与 Riegel、非法比赛输入、处方分支、渲染、
-数据库时间窗与降级，以及**文档一致性契约**（`test_docs.py` 把护栏数字和冲突代码钉进断言）。
+数据库时间窗与降级、比赛目标可行性（耐力缺口、历史进步速率、闸门/比赛冲突），
+以及**文档一致性契约**（`test_docs.py` 把护栏数字和冲突代码钉进断言）。
 fixtures 是 2026-12-01 的真实响应，不依赖 Garmin 会话与生产库。
 
 ## 8. 工程复盘：这次踩过的坑
@@ -297,6 +300,33 @@ v2 落地后做了一次从规则到代码到文档的对抗性复核。共同�
 easy/strength 覆盖 Garmin 质量课与休息日、力量日绕过 Garmin 冲刺课，以及覆盖仍受
 已完成质量课间隔约束。`p1_sessions` 与 `training-plan.md` 必须同 commit 修改。
 
+### 8.12 目标只写在文档里，没人算过
+
+**现象**：`training-plan.md` 写了「2027-02-28 半马 1:39」，但没人算过 77 天从 45:20
+到 43:12 意味着什么。同时 `G1 #3` 排在 **2027-02-27**，距比赛 1 天——闸门要全休前置，
+比赛要减量，两个日历事件根本不能共存。
+
+**根因**：目标、闸门、比赛是三张表，各自维护，没有交叉校验。目标写得越具体越像承诺，
+越不会有人去算。
+
+**修复**：把比赛日期写进 `race_calendar`，用 `assess_race_goal` 判定：
+
+1. 半马目标先减 `half_endurance_gap_sec=221`（3:41）再折 10K——10K 速度买不到半马耐力；
+2. 当前能力取**最强的 10K 等效**，避免把耐力缺口算两遍；
+3. `所需速率 ÷ 历史 3.7 秒/周` ≤1.5 可达 / 1.5–3 需检查点 / **>3 判不可达**。
+
+结论：2/28 的 1:39 是 **3.8x**，判不可达，现实目标 1:44–1:45；1:39 只在 1/31 的 10K
+跑到 43:30 内才启用。`GATE_RACE_CLASH` 拦下 02-27 与 02-28 的冲突，G1 #3 提前到 02-13。
+
+**一个中途踩到的坑**：第一版把半马 PB 当能力基准，结果缺口被减两次，同一场比赛
+在 `gc.py goals` 报 3.82x、在 `gc.py brief` 报 5.34x。修法是让 `detect_conflicts`
+接收 `current_10k_pb`，两个入口共用同一个基准，并有测试断言 `brief` 与 `goals` 一致。
+
+**防线**：八条 `test_race.py`（缺口先减、不可达/可达/远期可达、非法输入、缺 PB）+
+八条 `test_rules.py`（critical 级别、10K 等效 info、窗口外静默、过去静默、闸门冲突、
+基准一致性、空日历不改行为）+ 三条 `test_docs.py`（命令与代码在文档里、缺口数字、
+默认值合理性）。
+
 ## 9. 已知边界
 
 - **只读**：不修改 Garmin 计划，不写 Garmin 任何接口。
@@ -315,3 +345,4 @@ easy/strength 覆盖 Garmin 质量课与休息日、力量日绕过 Garmin 冲�
 | 2026-12-01 | 文档一致性契约（`test_docs.py`），测试 33 例；接入 CI Python 门禁 |
 | 2026-12-05 | v2：四场比赛复盘；LTHR 178–179；半马 4:55–5:00/22°C 5:01–5:06；G0 阈值 RHR 46/49、BB 70/60；G1 137/140/141；质量课 1 次/10 天、4×4/3×4；长距离 16–20km、≤45%；`LONG_RUN_DISTANCE`/`GATE_READINESS`；`gc.py race`/`equiv`；测试 54 例 |
 | 2026-12-05 | v2.1 审计：空指标 `unknown`；G1 前置（睡眠/RHR/疼痛/数据）不满足顺延；质量间隔按已完成课计算并进处方层；恢复非绿灯时完整力量改 10min 激活；同日力量提示；疼痛进 G0；比赛/Riegel 非法输入拒绝；5K 分段表与 `race.py` 契约化；P1 周期化覆盖（`p1_sessions`：long_run/quality/easy/strength/rest）；测试 74 例 |
+| 2026-12-13 | v2.2 比赛目标算术：`race_calendar`（按日期的执行目标 + 前置条件）；`assess_race_goal`/`required_10k_for_half`；`half_endurance_gap_sec=221`（10K 45:20 推 1:40:01，实际 1:43:42，缺口 3:41，折 10K 前先减）；`historical_progress_sec_per_week=3.7`；`RACE_TARGET_GAP`（>3x 判不可达）、`GATE_RACE_CLASH`（闸门与比赛 ≤14 天）；`gc.py goals`；2027-02-28 半马 1:39 判 3.8x 不可达，现实目标 1:44–1:45，G1 #3 从 02-27 提前到 02-13；测试 97 例 |

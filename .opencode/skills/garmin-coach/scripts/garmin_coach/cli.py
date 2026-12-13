@@ -26,8 +26,16 @@ from .cache import WorkoutCache, cache_dir, read_json, save_snapshot, write_json
 from .cdp import APIError, CDPError, CDPUnavailable, GarminCDP, SessionExpired
 from .db import Database, summarize_wellness
 from .model import find_day, find_week, format_duration, iter_workouts, normalize_plan, parse_date
-from .race import format_time, race_plan, riegel_equivalent
-from .render import render_brief, render_day, render_plan, render_race_plan, render_week, render_week_vs_actual
+from .race import assess_race_goal, format_time, race_plan, riegel_equivalent
+from .render import (
+    render_brief,
+    render_day,
+    render_goals,
+    render_plan,
+    render_race_plan,
+    render_week,
+    render_week_vs_actual,
+)
 from .rules import Guardrails, build_prescription, detect_conflicts, recovery_status
 
 
@@ -207,6 +215,7 @@ def cmd_brief(args: argparse.Namespace) -> int:
     # GPS half marathons land between 21.0 and 21.3 km; a 50 m window misses
     # every real race in this database (21.172 / 21.254 / 21.289).
     half_pb = db.personal_best(21.0975, tolerance_km=0.3)
+    ten_k_pb = db.personal_best(10.0, tolerance_km=0.2)
     vo2max = db.latest_vo2max()
     recent_longest = db.longest_run(days=28, end_date=today)
 
@@ -247,6 +256,7 @@ def cmd_brief(args: argparse.Namespace) -> int:
         today=today,
         recent_longest_km=recent_longest,
         actual_weekly_km=actual_week_km,
+        current_10k_pb=ten_k_pb,
     )
     actual_today = [a for a in activities if str(a.get("start_time_local") or "")[:10] == date_str]
     prescription = build_prescription(
@@ -327,6 +337,64 @@ def cmd_race(args: argparse.Namespace) -> int:
         _print_json(plan)
         return 0
     sys.stdout.write(render_race_plan(plan))
+    return 0
+
+
+def cmd_goals(args: argparse.Namespace) -> int:
+    """Judge every planned race against the current PB and measured progress."""
+    today = _today(args)
+    guardrails = Guardrails.from_dict(read_json(cache_dir(args.cache_dir) / "guardrails.json", default=None))
+    db = Database(args.db)
+    half_pb = db.personal_best(21.0975, tolerance_km=0.3)
+    ten_k_pb = db.personal_best(10.0, tolerance_km=0.2)
+    five_k_pb = db.personal_best(5.0, tolerance_km=0.2)
+    db.close()
+
+    by_distance = {"half": half_pb, "10k": ten_k_pb, "5k": five_k_pb}
+    # The gap must be measured on one scale.  `assess_race_goal` converts the
+    # goal into a required 10K (gap subtracted), so the current ability has to
+    # be a 10K too: using the half PB here would subtract the endurance gap
+    # twice and inflate the verdict.  Take the fastest 10K-equivalent instead.
+    basis = None
+    basis_label = None
+    for distance, pb in by_distance.items():
+        if not pb or not pb.get("duration_sec"):
+            continue
+        km = {"half": 21.0975, "10k": 10.0, "5k": 5.0}[distance]
+        as_10k = riegel_equivalent(float(pb["duration_sec"]), float(pb.get("distance_km") or km), 10.0)
+        if basis is None or as_10k < basis[0]:
+            basis = (as_10k, pb, distance)
+            basis_label = distance
+    basis_pb = basis[1] if basis else None
+
+    entries = []
+    for date_str, entry in sorted((guardrails.race_calendar or {}).items()):
+        race_date = parse_date(date_str)
+        if not race_date:
+            continue
+        days = (race_date - today).days
+        if days < 0:
+            continue
+        distance = entry.get("distance") or "half"
+        goal_sec = entry.get("goal_sec")
+        if not goal_sec:
+            continue
+        try:
+            verdict = assess_race_goal(
+                goal_sec, distance, race_date, today, basis_pb, guardrails
+            )
+        except ValueError as exc:
+            entries.append({"race_date": date_str, "error": str(exc)})
+            continue
+        verdict["condition"] = entry.get("condition")
+        verdict["days"] = days
+        verdict["basis_distance"] = basis_label
+        entries.append(verdict)
+
+    if args.json:
+        _print_json({"today": today.isoformat(), "basis": basis_label, "races": entries})
+        return 0
+    sys.stdout.write(render_goals(entries, today))
     return 0
 
 
@@ -571,6 +639,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--goal", default=None, help="目标时间，如 1:43:00 或 20:00")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_race)
+
+    p = sub.add_parser("goals", help="比赛目标可行性（对照 PB 与历史进步速率）")
+    p.add_argument("--date", default=None)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_goals)
 
     p = sub.add_parser("equiv", help="Riegel 1.06 等效成绩")
     p.add_argument("--time", required=True, help="已知成绩，如 46:18")

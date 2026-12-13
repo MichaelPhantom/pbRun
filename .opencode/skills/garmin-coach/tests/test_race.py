@@ -150,3 +150,83 @@ def test_race_plan_dispatch():
     assert race_plan("5km", 22.0, None, G)["distance"] == "5k"
     with pytest.raises(ValueError):
         race_plan("marathon", 22.0, None, G)
+
+
+# ------------------------------------------------- goal feasibility (P1 v2.2)
+import datetime as dt
+
+from garmin_coach.race import assess_race_goal, required_10k_for_half
+
+PB_10K = {"duration_sec": 2780, "time_label": "46:20", "date": "2026-10-18", "distance_km": 10.11}
+TODAY = dt.date(2026, 12, 13)
+
+
+def test_required_10k_for_half_subtracts_the_endurance_gap():
+    """10K speed alone never produced a 1:35; the 3:41 gap has to be paid first."""
+    required = required_10k_for_half(5700, 221)
+    # 5700 - 221 = 5479 s half equivalent -> about 41:23 of 10K, not 43:03.
+    assert 2470 < required < 2500
+    assert required < 5700 * (10.0 / 21.0975) ** 1.06  # faster than gap-free
+
+
+def test_required_10k_rejects_bad_inputs():
+    with pytest.raises(ValueError):
+        required_10k_for_half(0, 221)
+    with pytest.raises(ValueError):
+        required_10k_for_half(5700, -1)
+    with pytest.raises(ValueError):
+        required_10k_for_half(100, 221)
+
+
+def test_half_139_in_77_days_is_unrealistic():
+    """2027-02-28 half 1:39 is 2.5 months out and cannot be bought with speed."""
+    verdict = assess_race_goal(
+        5940, "half", dt.date(2027, 2, 28), TODAY, PB_10K, G
+    )
+    assert verdict["weeks"] == pytest.approx(11.0, abs=0.1)
+    assert verdict["endurance_gap_sec"] == 221
+    assert verdict["required_10k_label"] == "43:12"
+    assert verdict["current_pb"]["as_10k_label"] == "45:48"
+    # 156 s of 10K over 11 weeks is 14.2 s/week, 3.8x the historical 3.7 s/week.
+    assert 13 < verdict["required_s_per_week"] < 16
+    assert verdict["ratio"] > 3.0
+    assert verdict["verdict"] == "unrealistic"
+
+
+def test_half_142_in_may_is_achievable():
+    verdict = assess_race_goal(
+        6120, "half", dt.date(2027, 5, 31), TODAY, PB_10K, G
+    )
+    assert verdict["weeks"] > 20
+    assert verdict["verdict"] == "achievable"
+
+
+def test_half_135_at_the_12_month_node_is_achievable():
+    """The 1:35 target belongs to 2027-12-31, not to 2027-02-28."""
+    verdict = assess_race_goal(
+        5700, "half", dt.date(2027, 12, 31), TODAY, PB_10K, G
+    )
+    assert verdict["weeks"] > 50
+    assert verdict["verdict"] == "achievable"
+    assert verdict["required_10k_label"] == "41:23"
+
+
+def test_goal_already_covered_by_pb_is_achievable():
+    slow_pb = {"duration_sec": 2780, "time_label": "46:20", "date": "2026-10-18", "distance_km": 10.11}
+    verdict = assess_race_goal(2800, "10k", dt.date(2027, 6, 1), TODAY, slow_pb, G)
+    assert verdict["gap_sec"] <= 0
+    assert verdict["verdict"] == "achievable"
+
+
+def test_assess_race_goal_rejects_past_dates_and_bad_goal():
+    with pytest.raises(ValueError):
+        assess_race_goal(5940, "half", dt.date(2026, 1, 1), TODAY, PB_10K, G)
+    with pytest.raises(ValueError):
+        assess_race_goal(0, "half", dt.date(2027, 2, 28), TODAY, PB_10K, G)
+    with pytest.raises(ValueError):
+        assess_race_goal(5940, "marathon", dt.date(2027, 2, 28), TODAY, PB_10K, G)
+
+
+def test_assess_race_goal_without_pb_is_unknown():
+    verdict = assess_race_goal(5940, "half", dt.date(2027, 2, 28), TODAY, None, G)
+    assert verdict["verdict"] == "unknown"

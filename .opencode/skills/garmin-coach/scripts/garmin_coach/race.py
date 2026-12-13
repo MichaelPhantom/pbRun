@@ -23,6 +23,7 @@ mistake difficult to repeat.
 """
 from __future__ import annotations
 
+import datetime as _dt
 from typing import Any, Dict, List, Optional, Tuple
 
 from .rules import Guardrails
@@ -522,3 +523,169 @@ def race_plan(
     if key in ("5k", "5km", "五公里"):
         return five_k_race_plan(temp_c, goal_sec, guardrails)
     raise ValueError("unknown race distance: %s" % distance)
+
+
+# ------------------------------------------------------- goal feasibility (P1)
+DISTANCE_KM = {"5k": FIVE_K_KM, "10k": TEN_K_KM, "half": HALF_KM}
+
+
+def _normalize_key(distance: str) -> str:
+    key = (distance or "").lower()
+    if key in ("half", "hm", "21k", "半马"):
+        return "half"
+    if key in ("10k", "10km", "十公里"):
+        return "10k"
+    if key in ("5k", "5km", "五公里"):
+        return "5k"
+    raise ValueError("unknown race distance: %s" % distance)
+
+
+def required_10k_for_half(
+    half_goal_sec: float,
+    endurance_gap_sec: float,
+    exponent: float = 1.06,
+) -> float:
+    """10K time that Riegel-turns into ``half_goal_sec`` after the gap.
+
+    The gap is the part of a half marathon a 10K time does not buy: this
+    athlete's 10K 45:20 projected 1:40:01 while the half actually ran 1:45:42,
+    so 3:41 is subtracted before the conversion.  Ignoring it is how a
+    43:03 "equivalent" turns into a 1:36-1:37 race day.
+    """
+    if half_goal_sec <= 0:
+        raise ValueError("goal must be positive")
+    if endurance_gap_sec < 0:
+        raise ValueError("endurance gap must not be negative")
+    net = float(half_goal_sec) - float(endurance_gap_sec)
+    if net <= 0:
+        raise ValueError("endurance gap cannot exceed the goal")
+    return riegel_equivalent(net, HALF_KM, TEN_K_KM, exponent)
+
+
+def assess_race_goal(
+    goal_sec: float,
+    distance: str,
+    race_date: _dt.date,
+    today: _dt.date,
+    current_pb: Optional[Dict[str, Any]],
+    guardrails: Optional[Guardrails] = None,
+    exponent: float = 1.06,
+) -> Dict[str, Any]:
+    """Judge a dated race target against measured ability and measured progress.
+
+    Three numbers decide it, not optimism:
+
+    * **gap** — how much faster the goal is than the current PB, normalised to
+      a 10K equivalent so 5K/10K/half targets are comparable;
+    * **time** — weeks left until the race;
+    * **rate** — the athlete's own historical improvement, 3.7 s/week.
+
+    ``ratio = required_s_per_week / historical_s_per_week``.  Under 1.5x is
+    realistic, 1.5-3x is a stretch that needs a checkpoint, above 3x is not a
+    plan.  A half marathon goal is first converted through the endurance gap,
+    because 10K speed alone never produced a 1:35 in this athlete's data.
+    """
+    g = guardrails or Guardrails()
+    key = _normalize_key(distance)
+    km = DISTANCE_KM[key]
+    if goal_sec <= 0:
+        raise ValueError("goal must be positive")
+    weeks = (race_date - today).days / 7.0
+    if weeks <= 0:
+        raise ValueError("race date must be in the future")
+
+    result = {
+        "distance": key,
+        "race_date": race_date.isoformat(),
+        "today": today.isoformat(),
+        "weeks": round(weeks, 1),
+        "goal_sec": float(goal_sec),
+        "goal_label": format_time(goal_sec),
+        "goal_pace_sec": round(goal_sec / km, 1),
+        "current_pb": None,
+        "gap_sec": None,
+        "required_s_per_week": None,
+        "historical_s_per_week": round(float(g.historical_progress_sec_per_week), 2),
+        "ratio": None,
+        "verdict": "unknown",
+        "endurance_gap_sec": 0,
+        "required_10k_sec": None,
+        "required_10k_label": None,
+        "notes": [],
+    }
+
+    if key == "half":
+        result["endurance_gap_sec"] = int(g.half_endurance_gap_sec)
+        required_10k = required_10k_for_half(goal_sec, g.half_endurance_gap_sec, exponent)
+        result["required_10k_sec"] = round(required_10k, 1)
+        result["required_10k_label"] = format_time(required_10k)
+        result["notes"].append(
+            "半马目标先减掉 %.0f 秒耐力缺口（%.0f 秒），再折 10K：需要 10K %s。"
+            % (g.half_endurance_gap_sec, g.half_endurance_gap_sec, format_time(required_10k))
+        )
+    else:
+        result["required_10k_sec"] = round(
+            riegel_equivalent(goal_sec, km, TEN_K_KM, exponent), 1
+        )
+        result["required_10k_label"] = format_time(result["required_10k_sec"])
+
+    if not current_pb or not current_pb.get("duration_sec"):
+        result["verdict"] = "unknown"
+        result["notes"].append("没有可用的当前 PB，无法判定目标是否可达。")
+        return result
+
+    pb_sec = float(current_pb["duration_sec"])
+    pb_km = float(current_pb.get("distance_km") or km)
+    pb_as_10k = riegel_equivalent(pb_sec, pb_km, TEN_K_KM, exponent)
+    result["current_pb"] = {
+        "time_label": format_time(pb_sec),
+        "date": current_pb.get("date"),
+        "as_10k_label": format_time(pb_as_10k),
+    }
+
+    # This athlete's projected race-day time: PB carried to the race distance,
+    # with the endurance gap added when a half is projected from a shorter PB.
+    predicted = riegel_equivalent(pb_sec, pb_km, km, exponent)
+    same_distance = abs(pb_km - km) / km < 0.05
+    if key == "half" and not same_distance:
+        predicted += float(g.half_endurance_gap_sec)
+    result["predicted_sec"] = round(predicted, 1)
+    result["predicted_label"] = format_time(predicted)
+
+    # The gap is measured in 10K-equivalent seconds, because that is the scale
+    # the historical 3.7 s/week was measured on.  Mixing scales is how a
+    # 3.3x jump gets reported as 1.4x.
+    gap = pb_as_10k - float(result["required_10k_sec"])
+    result["gap_sec"] = round(gap, 1)
+    required_rate = gap / weeks
+    result["required_s_per_week"] = round(required_rate, 1)
+    ratio = required_rate / float(g.historical_progress_sec_per_week) if gap > 0 else 0.0
+    result["ratio"] = round(ratio, 2)
+
+    if gap <= 0:
+        result["verdict"] = "achievable"
+        result["notes"].append(
+            "按当前 PB 推算 %s，目标 %s 已被覆盖，按比赛执行卡跑即可。"
+            % (result["predicted_label"], result["goal_label"])
+        )
+    elif ratio <= g.race_stretch_ratio:
+        result["verdict"] = "achievable"
+        result["notes"].append(
+            "需要 %.1f 秒/周，是历史 %.1f 秒/周的 %.2fx，在可达范围内。"
+            % (required_rate, g.historical_progress_sec_per_week, ratio)
+        )
+    elif ratio <= g.race_unrealistic_ratio:
+        result["verdict"] = "stretch"
+        result["notes"].append(
+            "需要 %.1f 秒/周，是历史 %.1f 秒/周的 %.2fx：必须设中间检查点，"
+            "检查点不过就按可达目标跑，不硬冲。"
+            % (required_rate, g.historical_progress_sec_per_week, ratio)
+        )
+    else:
+        result["verdict"] = "unrealistic"
+        result["notes"].append(
+            "需要 %.1f 秒/周，是历史 %.1f 秒/周的 %.2fx：不是训练强度问题，是时间不够。"
+            % (required_rate, g.historical_progress_sec_per_week, ratio)
+        )
+    return result
+

@@ -520,3 +520,130 @@ def test_actual_week_is_ignored_for_a_future_week():
         actual_weekly_km={"2026-12-07": 50.6},
     )
     assert "WEEKLY_VOLUME" not in codes(conflicts)
+
+
+# ------------------------------------------------- race calendar (P1 v2.2)
+PB_10K = {
+    "duration_sec": 2780,
+    "time_label": "46:20",
+    "date": "2026-10-18",
+    "distance_km": 10.11,
+}
+
+
+def race_conflicts(calendar, today=TODAY, pb=PB_10K, **overrides):
+    return detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        Guardrails(race_calendar=calendar, **overrides),
+        current_half_pb=pb,
+        today=today,
+    )
+
+
+def test_race_calendar_flags_unrealistic_target_as_critical():
+    conflicts = race_conflicts(
+        {"2027-02-28": {"distance": "half", "goal_sec": 5940, "label": "1:39:00"}},
+        today=dt.date(2026, 12, 13),
+    )
+    races = [c for c in conflicts if c["code"] == "RACE_TARGET_GAP"]
+    critical = [c for c in races if c["severity"] == "critical"]
+    assert len(critical) == 1
+    assert critical[0]["date"] == "2027-02-28"
+    assert "1:39:00" in critical[0]["detail"]
+    assert "3.8" in critical[0]["detail"]
+
+
+def test_race_calendar_publishes_required_10k_equivalent():
+    conflicts = race_conflicts(
+        {"2027-02-28": {"distance": "half", "goal_sec": 5940}},
+        today=dt.date(2026, 12, 13),
+    )
+    info = [c for c in conflicts if c["code"] == "RACE_TARGET_GAP" and c["severity"] == "info"]
+    assert len(info) == 1
+    assert "43:12" in info[0]["detail"]
+    assert "耐力缺口" in info[0]["detail"]
+
+
+def test_race_calendar_stays_quiet_for_a_realistic_target():
+    conflicts = race_conflicts(
+        {"2027-05-31": {"distance": "half", "goal_sec": 6120}},
+        today=dt.date(2026, 12, 13),
+    )
+    assert "RACE_TARGET_GAP" not in codes(conflicts)
+
+
+def test_race_calendar_ignores_races_outside_the_horizon():
+    conflicts = race_conflicts(
+        {"2028-12-31": {"distance": "half", "goal_sec": 5400}},
+        today=dt.date(2026, 12, 13),
+    )
+    assert "RACE_TARGET_GAP" not in codes(conflicts)
+
+
+def test_race_calendar_ignores_past_races():
+    conflicts = race_conflicts(
+        {"2026-01-01": {"distance": "half", "goal_sec": 5400}},
+        today=dt.date(2026, 12, 13),
+    )
+    assert "RACE_TARGET_GAP" not in codes(conflicts)
+
+
+def test_gate_and_race_within_buffer_is_a_clash():
+    """2027-02-27 gate and 2027-02-28 race cannot both exist."""
+    conflicts = race_conflicts(
+        {"2027-02-28": {"distance": "half", "goal_sec": 5940}},
+        today=dt.date(2027, 2, 1),
+        gate_test_date="2027-02-27",
+    )
+    clash = [c for c in conflicts if c["code"] == "GATE_RACE_CLASH"]
+    assert len(clash) == 1
+    assert clash[0]["date"] == "2027-02-28"
+    assert "1 天" in clash[0]["detail"]
+
+
+def test_gate_far_from_race_is_not_a_clash():
+    conflicts = race_conflicts(
+        {"2027-02-28": {"distance": "half", "goal_sec": 5940}},
+        today=dt.date(2027, 2, 1),
+        gate_test_date="2027-02-13",
+    )
+    assert "GATE_RACE_CLASH" not in codes(conflicts)
+
+
+def test_empty_race_calendar_changes_nothing():
+    base = detect_conflicts(load_plan(), wellness("green"), Guardrails(), current_half_pb=PB, today=TODAY)
+    with_calendar = detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        Guardrails(race_calendar={}),
+        current_half_pb=PB,
+        today=TODAY,
+    )
+    assert codes(base) == codes(with_calendar)
+
+
+def test_race_calendar_uses_the_10k_pb_when_given():
+    """Passing the half PB as basis double-counts the endurance gap (3.8x -> 5.3x)."""
+    conflicts = detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        Guardrails(race_calendar={"2027-02-28": {"distance": "half", "goal_sec": 5940}}),
+        current_half_pb={
+            "duration_sec": 6222,
+            "time_label": "1:43:42",
+            "date": "2026-03-15",
+            "distance_km": 21.17,
+        },
+        current_10k_pb=PB_10K,
+        today=dt.date(2026, 12, 13),
+    )
+    critical = [
+        c
+        for c in conflicts
+        if c["code"] == "RACE_TARGET_GAP" and c["severity"] == "critical"
+    ]
+    assert len(critical) == 1
+    assert "3.8" in critical[0]["detail"]
+    assert "5.3" not in critical[0]["detail"]
+    assert "46:20" in critical[0]["detail"]

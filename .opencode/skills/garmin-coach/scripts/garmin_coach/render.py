@@ -33,6 +33,13 @@ def _pace(seconds: Optional[float]) -> str:
     return format_pace(seconds) if seconds else "-"
 
 
+def _pace_from_sec(seconds: Optional[float]) -> str:
+    if not seconds:
+        return "-"
+    seconds = int(round(float(seconds)))
+    return "%d:%02d" % (seconds // 60, seconds % 60)
+
+
 def _workout_line(workout: Dict[str, Any]) -> str:
     bits = [workout.get("name") or "未命名"]
     if workout.get("target_label"):
@@ -486,6 +493,82 @@ def render_race_plan(plan: Dict[str, Any]) -> str:
     for warning in plan.get("warnings") or []:
         lines.append("> ⚠️ %s" % warning)
         lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def render_goals(entries: List[Dict[str, Any]], today: _dt.date) -> str:
+    """Render ``gc.py goals``: dated race targets vs measured ability."""
+    lines = ["# 比赛目标可行性 · %s" % today.isoformat(), ""]
+    if not entries:
+        lines.append("`guardrails.json` 的 `race_calendar` 是空的，没有排定的比赛。")
+        lines.append("")
+        lines.append("加一个比赛时写：")
+        lines.append("")
+        lines.append("```json")
+        lines.append('"race_calendar": {')
+        lines.append('  "2027-02-28": {"distance": "half", "goal_sec": 5940, "label": "1:39:00",')
+        lines.append('                 "condition": "只在 2027-01-31 10K ≤43:30 时启用"}')
+        lines.append("}")
+        lines.append("```")
+        return "\n".join(lines) + "\n"
+
+    verdict_label = {
+        "achievable": "✅ 可达",
+        "stretch": "⚠️ 需要中间检查点",
+        "unrealistic": "❌ 不可达",
+        "unknown": "❔ 缺 PB",
+    }
+    rows = []
+    for entry in entries:
+        if entry.get("error"):
+            rows.append([entry.get("race_date"), "-", "-", "-", "-", "❌ " + entry["error"]])
+            continue
+        rows.append(
+            [
+                entry["race_date"],
+                "%d 天 / %.1f 周" % (entry["days"], entry["weeks"]),
+                entry["goal_label"] + "（%s/km）" % _pace_from_sec(entry["goal_pace_sec"]),
+                entry.get("required_10k_label") or "-",
+                ("%.1f s/周 · %.2fx" % (entry["required_s_per_week"], entry["ratio"]))
+                if entry.get("required_s_per_week") is not None
+                else "-",
+                verdict_label.get(entry["verdict"], entry["verdict"]),
+            ]
+        )
+    lines.append(
+        _md_table(
+            ["比赛日", "剩余", "目标", "所需 10K", "所需速率 vs 历史", "判定"],
+            rows,
+        )
+    )
+    lines.append("")
+    for entry in entries:
+        if entry.get("error"):
+            continue
+        lines.append("## %s" % entry["race_date"])
+        lines.append("")
+        if entry.get("current_pb"):
+            lines.append(
+                "- 当前 PB：%s（%s），折 10K %s"
+                % (
+                    entry["current_pb"].get("time_label"),
+                    entry["current_pb"].get("date"),
+                    entry["current_pb"].get("as_10k_label"),
+                )
+            )
+        if entry.get("predicted_label"):
+            lines.append("- 按 PB 推算当日：%s" % entry["predicted_label"])
+        lines.append(
+            "- 目标 %s = %s/km；历史进步 %.1f 秒/周"
+            % (entry["goal_label"], _pace_from_sec(entry["goal_pace_sec"]), entry["historical_s_per_week"])
+        )
+        for note in entry.get("notes") or []:
+            lines.append("- " + note)
+        if entry.get("condition"):
+            lines.append("- 前置条件：%s" % entry["condition"])
+        lines.append("")
+    lines.append("> 判定用 10K 等效差 ÷ 剩余周数，再除以历史 3.7 秒/周：")
+    lines.append("> ≤1.5x 可达，1.5–3x 需要中间检查点，>3x 不是执行目标是愿望。")
     return "\n".join(lines).rstrip() + "\n"
 
 
