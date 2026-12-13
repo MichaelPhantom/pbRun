@@ -12,6 +12,7 @@ const {
   hasAnySignal,
   enumerateDates,
   lastNDates,
+  businessDateOf,
   toInt,
   toNum,
   toText,
@@ -71,6 +72,47 @@ describe('wellness-transform / 日期区间', () => {
     const today = new Date(Date.UTC(2026, 10, 25)); // 2026-11-25
     expect(lastNDates(3, today)).toEqual(['2026-11-23', '2026-11-24', '2026-11-25']);
     expect(lastNDates(1, today)).toEqual(['2026-11-25']);
+  });
+
+  // 回归：2026-12-14 实测。CST 07:17 跑同步时 UTC 还是 12-13，旧实现用 UTC
+  // 分量当"今天"，窗口终点算成 12-13 → 当天睡眠/RHR/HRV 整段丢失，而
+  // WELLNESS_STALE 还会把它误报成「Garmin 滞后 1 天」。
+  test('lastNDates 用业务时区(+480)而非 UTC 判定"今天"', () => {
+    // CST 2026-12-14 07:17 == UTC 2026-12-13 23:17（危险窗口）
+    const danger = new Date('2026-12-13T23:17:00Z');
+    expect(businessDateOf(danger)).toBe('2026-12-14');
+    expect(lastNDates(14, danger).slice(-1)[0]).toBe('2026-12-14');
+    expect(lastNDates(14, danger)).toContain('2026-12-14');
+    expect(lastNDates(1, danger)).toEqual(['2026-12-14']);
+  });
+
+  test('lastNDates 覆盖 CST 一天的两端边界', () => {
+    // CST 00:00 整（= 前一天 UTC 16:00）
+    expect(lastNDates(1, new Date('2026-12-13T16:00:00Z'))).toEqual(['2026-12-14']);
+    // CST 23:59（= 当天 UTC 15:59）
+    expect(lastNDates(1, new Date('2026-12-14T15:59:00Z'))).toEqual(['2026-12-14']);
+    // CST 08:00，UTC 恰好跨日
+    expect(lastNDates(1, new Date('2026-12-14T00:00:00Z'))).toEqual(['2026-12-14']);
+  });
+
+  test('lastNDates 结果不随进程时区漂移', () => {
+    // 业务契约是固定 +480：同一时刻在任何 TZ 下都必须给出同一窗口。
+    // 这里无法改进程 TZ，但可以断言窗口与 TZ 无关的硬编码期望值。
+    const instant = new Date('2026-12-13T23:17:00Z');
+    const window = lastNDates(14, instant);
+    expect(window[0]).toBe('2026-12-01');
+    expect(window[window.length - 1]).toBe('2026-12-14');
+    expect(window).toHaveLength(14);
+  });
+
+  test('lastNDates 窗口连续无空洞且严格递增', () => {
+    const window = lastNDates(30, new Date('2026-12-13T23:17:00Z'));
+    expect(window).toHaveLength(30);
+    for (let i = 1; i < window.length; i += 1) {
+      const prev = Date.parse(`${window[i - 1]}T00:00:00Z`);
+      const cur = Date.parse(`${window[i]}T00:00:00Z`);
+      expect(cur - prev).toBe(86400000);
+    }
   });
 });
 

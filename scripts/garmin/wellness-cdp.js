@@ -34,6 +34,7 @@ const {
   hasAnySignal,
   enumerateDates,
   lastNDates,
+  businessDateOf,
 } = require('./wellness-transform');
 
 const DEFAULT_CDP = process.env.GARMIN_CDP_URL || 'http://127.0.0.1:9994';
@@ -259,6 +260,21 @@ async function main() {
 
   const dates = opts.from && opts.to ? enumerateDates(opts.from, opts.to) : lastNDates(opts.days);
   if (dates.length === 0) throw new Error('日期区间为空');
+
+  // 窗口自检：`--days N` 的窗口终点必须等于业务时区(+480)的今天。
+  // 2026-12-14 事故：旧实现用 UTC 分量当"今天"，CST 07:17 跑同步时窗口终点
+  // 算成前一天，当天睡眠/RHR/HRV 整段丢失，而下游 WELLNESS_STALE 把症状误报
+  // 成「Garmin 滞后 1 天」。这里把根因拦在采集侧，不再让日期算错伪装成数据源问题。
+  if (!opts.from || !opts.to) {
+    const expectedToday = businessDateOf();
+    const actualEnd = dates[dates.length - 1];
+    if (actualEnd !== expectedToday) {
+      throw new Error(
+        `采集窗口终点 ${actualEnd} ≠ 业务时区今天 ${expectedToday}；` +
+          `这会静默漏掉当天健康数据（UTC/本地日期混用）。`
+      );
+    }
+  }
 
   const page = await findGarminPage(opts.cdp);
   log(`[cdp] 页签：${page.title} <${page.url}>`);

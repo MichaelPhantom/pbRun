@@ -162,12 +162,41 @@ function enumerateDates(from, to) {
   return out;
 }
 
-/** 从今天往回 N 天（含今天）的日期列表，按时间正序。 */
+/**
+ * 业务时区相对 UTC 的分钟偏移（Asia/Shanghai = UTC+8，无夏令时）。
+ *
+ * Garmin 的 `calendarDate` 是**用户本地日历日**，而本函数在 CST 00:00–08:00
+ * 运行时，`new Date()` 的 UTC 分量还停在前一天。用 UTC 分量当"今天"会让当天
+ * 的睡眠/RHR/HRV 永远落在采集窗口之外（2026-12-14 实测：07:17 CST 跑同步，
+ * 窗口终点算成 12-13，12-14 的绿灯数据整段丢失）。
+ *
+ * 这里**不读进程时区**：生产机、GitHub Runner（TZ=UTC）、开发者笔记本三种环境
+ * 必须得到同一个答案。与 `app/lib/timezone.ts` 的 `LOCAL_TZ_OFFSET_MIN` 同源。
+ */
+const BUSINESS_TZ_OFFSET_MIN = 480;
+
+/**
+ * 把任意时刻换算成业务时区（+480）的日历日 `YYYY-MM-DD`。
+ *
+ * 为什么不用 `today.getFullYear()/getMonth()/getDate()`：那读的是**进程时区**的
+ * 日历分量，同一时刻在 TZ=UTC 的 CI 与 CST 的生产机上会得到不同日期。业务契约
+ * 是固定 +480，所以必须先加偏移再取 UTC 分量。
+ */
+function businessDateOf(instant = new Date()) {
+  const shifted = new Date(instant.getTime() + BUSINESS_TZ_OFFSET_MIN * 60000);
+  return shifted.toISOString().slice(0, 10);
+}
+
+/**
+ * 从业务时区的今天往回 N 天（含今天）的日期列表，按时间正序。
+ *
+ * `today` 可注入任意时刻，便于测试覆盖 CST 00:00–08:00 这个危险窗口。
+ */
 function lastNDates(n, today = new Date()) {
   const count = Math.max(1, Math.floor(Number(n) || 1));
-  const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
-  const start = new Date(end.getTime() - (count - 1) * 86400000);
-  return enumerateDates(start.toISOString().slice(0, 10), end.toISOString().slice(0, 10));
+  const end = businessDateOf(today);
+  const startMs = Date.parse(`${end}T00:00:00Z`) - (count - 1) * 86400000;
+  return enumerateDates(new Date(startMs).toISOString().slice(0, 10), end);
 }
 
 module.exports = {
@@ -175,6 +204,8 @@ module.exports = {
   hasAnySignal,
   enumerateDates,
   lastNDates,
+  businessDateOf,
+  BUSINESS_TZ_OFFSET_MIN,
   toInt,
   toNum,
   toText,
