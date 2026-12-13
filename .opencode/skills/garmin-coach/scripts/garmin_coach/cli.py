@@ -332,7 +332,16 @@ def _parse_time(value: str) -> int:
 
 def cmd_race(args: argparse.Namespace) -> int:
     goal = _parse_time(args.goal) if args.goal else None
-    plan = race_plan(args.distance, args.temp, goal)
+    guardrails = Guardrails.from_dict(read_json(cache_dir(args.cache_dir) / "guardrails.json", default=None))
+    # Use the measured half PB when it exists, so the ability band moves with
+    # the athlete.  A frozen band made 1:39 permanently "infeasible".
+    pb_half = None
+    db = Database(args.db)
+    pb = db.personal_best(21.0975, tolerance_km=0.3)
+    db.close()
+    if pb and pb.get("duration_sec"):
+        pb_half = float(pb["duration_sec"])
+    plan = race_plan(args.distance, args.temp, goal, guardrails, pb_half_sec=pb_half)
     if args.json:
         _print_json(plan)
         return 0

@@ -135,6 +135,87 @@ def test_race_plan_rejects_non_positive_goal():
             builder(22.0, -60, G)
 
 
+# ------------------------------------------------- goal-shaped half segments
+def _segment_average(plan):
+    """Distance-weighted average of the three half segments, in s/km."""
+    weights = [5.0, 10.0, 6.0975]  # 0-5 / 5-15 / 15-21.0975
+    total = 0.0
+    for seg, km in zip(plan["segments"], weights):
+        mid = (seg["pace_fast_sec"] + seg["pace_slow_sec"]) / 2.0
+        total += mid * km
+    return total / 21.0975
+
+
+def test_half_segments_are_built_from_a_feasible_goal():
+    """A goal inside the ability band must drive the splits, not the PB shape.
+
+    Regression: the card used to always render the 03/15 PB shape
+    (4:55-5:00/km), so a 1:39 goal could never appear in the segments and the
+    card silently prescribed a 1:44 race.
+    """
+    goal = 6240  # 1:44:00 -> 4:56/km, inside the 4:55-5:00 band
+    plan = half_race_plan(15.0, goal, G)
+    assert plan["goal_feasible"] is True
+    # The segments must average out to the goal pace, not to the PB band.
+    assert abs(_segment_average(plan) - goal / 21.0975) < 1.5
+    # And the negative split must survive.
+    assert plan["segments"][0]["pace_fast_sec"] > plan["segments"][1]["pace_fast_sec"]
+    assert plan["segments"][1]["pace_fast_sec"] > plan["segments"][2]["pace_fast_sec"]
+
+
+def test_half_segments_fall_back_to_ability_when_goal_is_a_stretch():
+    """An infeasible goal must not reshape the card into fantasy splits."""
+    goal = 5940  # 1:39:00 -> 4:42/km, faster than the 4:55-5:00 band
+    plan = half_race_plan(15.0, goal, G)
+    assert plan["goal_feasible"] is False
+    assert abs(_segment_average(plan) - 297.5) < 3.0  # the PB shape, ~4:57
+    assert any("不要用目标配速起跑" in w for w in plan["warnings"])
+
+
+def test_half_goal_card_and_target_never_diverge_silently():
+    """Whenever the goal is feasible the card must state it explicitly."""
+    plan = half_race_plan(15.0, 6240, G)
+    assert any("分段已按目标均配" in w for w in plan["warnings"])
+
+
+# --------------------------------------- ability band follows the measured PB
+def test_half_band_moves_with_the_measured_pb():
+    """A frozen band makes a goal permanently infeasible.
+
+    Regression: `half_pace_range` ignored the PB entirely, so the 2027-02-28
+    1:39 goal stayed "infeasible" even after the 2027-01-31 checkpoint was
+    supposed to unlock it -- the card would have prescribed 4:55-5:00 forever.
+    """
+    g = Guardrails()
+    frozen = half_pace_range(12.0, g)              # 03/15 PB, 4:55-5:00
+    assert frozen == (295, 300)
+
+    faster = half_pace_range(12.0, g, pb_half_sec=5940.0)  # 1:39:00 PB
+    assert faster[0] < frozen[0]
+    assert faster[1] < frozen[1]
+
+
+def test_goal_becomes_feasible_once_the_pb_matches_it():
+    """The checkpoint has to actually change the verdict, not just the docs."""
+    g = Guardrails()
+    goal = 5940  # 1:39:00
+    before = half_race_plan(12.0, goal, g, pb_half_sec=6222.0)  # PB 1:43:42
+    assert before["goal_feasible"] is False
+
+    after = half_race_plan(12.0, goal, g, pb_half_sec=5940.0)   # PB 1:39:00
+    assert after["goal_feasible"] is True
+    # And the splits now add up to the goal instead of the old PB shape.
+    assert abs(_segment_average(after) - goal / 21.0975) < 1.5
+
+
+def test_ten_k_and_five_k_ignore_the_half_pb():
+    """The half PB must not leak into the shorter-distance cards."""
+    base_10k = ten_k_race_plan(12.0, None, G)
+    assert base_10k["pace_label"]
+    base_5k = five_k_race_plan(12.0, None, G)
+    assert base_5k["pace_label"]
+
+
 def test_riegel_rejects_non_positive_inputs():
     with pytest.raises(ValueError):
         riegel_equivalent(0, 10.0, 21.0975)

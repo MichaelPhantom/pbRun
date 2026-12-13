@@ -5,6 +5,7 @@
 这里把关键数字和冲突代码变成断言：代码是唯一事实源，文档必须跟上。
 """
 
+import datetime as _dt
 from pathlib import Path
 
 from garmin_coach.race import five_k_race_plan
@@ -134,7 +135,40 @@ def test_endurance_gap_is_documented_where_it_is_encoded():
 
 def test_race_calendar_defaults_are_sane():
     guardrails = Guardrails()
-    assert guardrails.race_calendar == {}
+    # The calendar is a promise, so it ships with the code instead of living
+    # only in the (git-ignored) cache.  A cache wipe must not erase a race.
+    assert guardrails.race_calendar, "默认比赛日历不能为空"
+    for date_str, entry in guardrails.race_calendar.items():
+        assert _dt.date.fromisoformat(date_str)
+        assert entry["distance"] in ("half", "10k", "5k")
+        assert entry["goal_sec"] > 0
+        assert entry["label"]
+        assert entry["condition"], "每个比赛目标都要写明前置条件"
+    assert "2027-02-28" in guardrails.race_calendar
+    assert guardrails.race_calendar["2027-02-28"]["goal_sec"] == 5940  # 1:39:00
     assert guardrails.historical_progress_sec_per_week == 3.7
     assert guardrails.race_stretch_ratio < guardrails.race_unrealistic_ratio
     assert guardrails.gate_race_buffer_days >= 7
+
+
+def test_every_calendar_race_is_documented_in_the_plan():
+    """`race_calendar` is the source of truth; the plan must list every race.
+
+    Regression: 2027-02-28 was documented first and only later added to the
+    calendar, so the doc and the code disagreed about what was actually
+    scheduled.  Both sides are asserted here so they cannot drift again.
+    """
+    plan_doc = (ROOT / "references" / "training-plan.md").read_text(encoding="utf-8")
+    for date_str, entry in Guardrails().race_calendar.items():
+        assert date_str in plan_doc, "比赛 %s 未写进 training-plan.md" % date_str
+        assert entry["label"] in plan_doc, "目标 %s 未写进 training-plan.md" % entry["label"]
+
+
+def test_conditional_goal_has_an_execution_card_section():
+    """A conditional goal needs its own race-week plan, not just a verdict."""
+    plan_doc = (ROOT / "references" / "training-plan.md").read_text(encoding="utf-8")
+    assert "2027-02-28 半马专项" in plan_doc
+    # Both branches must be spelled out: 1:39 and the 1:44 fallback.
+    assert "1:44–1:45（默认）" in plan_doc
+    assert "4:44 / 4:42 / 4:40" in plan_doc
+    assert "4:58 / 4:56 / 4:54" in plan_doc

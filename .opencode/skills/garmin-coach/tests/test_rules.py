@@ -612,7 +612,13 @@ def test_gate_far_from_race_is_not_a_clash():
 
 
 def test_empty_race_calendar_changes_nothing():
-    base = detect_conflicts(load_plan(), wellness("green"), Guardrails(), current_half_pb=PB, today=TODAY)
+    base = detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        Guardrails(race_calendar={}),
+        current_half_pb=PB,
+        today=TODAY,
+    )
     with_calendar = detect_conflicts(
         load_plan(),
         wellness("green"),

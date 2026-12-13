@@ -136,7 +136,32 @@ class Guardrails:
     # `goal_sec` is the *execution* target for that date, not the 12-month
     # ambition.  `gc.py goals` and RACE_TARGET_GAP judge it against the current
     # PB, so a wish cannot silently become a race plan.
-    race_calendar: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    #
+    # The calendar lives here (not only in ~/.cache/garmin-coach/guardrails.json)
+    # because a race date is a promise, and a cache wipe must not erase it.
+    # references/training-plan.md section 0 must be changed in the same commit.
+    race_calendar: Dict[str, Dict[str, Any]] = field(
+        default_factory=lambda: {
+            "2027-02-28": {
+                "distance": "half",
+                "goal_sec": 5940,
+                "label": "1:39:00",
+                "condition": "只在 2027-01-31 10K ≤43:30（折 12°C）时启用；否则按 1:44–1:45 执行，不硬冲",
+            },
+            "2027-05-31": {
+                "distance": "half",
+                "goal_sec": 6120,
+                "label": "1:42:00",
+                "condition": "Base 2 检查点；2027-03-31 10K ≤45:00 才保留",
+            },
+            "2027-12-31": {
+                "distance": "half",
+                "goal_sec": 5700,
+                "label": "1:35:00",
+                "condition": "12 个月节点；需 2027-10-31 10K ≤43:30",
+            },
+        }
+    )
     race_horizon_days: int = 120           # only judge races inside this window
     race_stretch_ratio: float = 1.5        # x historical progress -> warn
     race_unrealistic_ratio: float = 3.0    # x historical progress -> critical

@@ -43,6 +43,39 @@ def _pace_range(fast: float, slow: float) -> str:
     return "%s–%s/km" % (_pace(fast), _pace(slow))
 
 
+def _goal_shape(
+    goal_pace: float,
+    delta: float,
+    first_half_hr_cap: int,
+    max_hr: int,
+) -> List[Dict[str, Any]]:
+    """Split a *goal* pace into the 0-5 / 5-15 / 15-21.1 negative split.
+
+    The default card is built from the current PB shape, so a goal race card
+    used to prescribe 4:55-5:00/km even when the athlete was chasing 4:42 --
+    the goal could never appear in the segments, no matter what the checkpoint
+    said.  When the goal is feasible the segments must add up to the goal.
+
+    Shape: first 5 km 2 s/km slower than goal (no hero start), middle 10 km at
+    goal, last 6.1 km 2 s/km faster (only with something left).  The average of
+    the three legs is the goal pace, so the card and the target cannot diverge.
+    """
+    s0 = (goal_pace + 2 + delta, goal_pace + 3 + delta)
+    s1 = (goal_pace + delta, goal_pace + 1 + delta)
+    s2 = (goal_pace - 2 + delta, goal_pace - 1 + delta)
+    return [
+        _segment("0–5km", s0[0], s0[1], first_half_hr_cap - 2, "不冲；人群里也不追"),
+        _segment("5–15km", s1[0], s1[1], first_half_hr_cap, "稳住；不因感觉好而加速"),
+        _segment(
+            "15–21.1km",
+            s2[0],
+            s2[1],
+            first_half_hr_cap + 2,
+            "有余力才加；任何时刻最高 %d" % max_hr,
+        ),
+    ]
+
+
 def format_time(seconds: float) -> str:
     seconds = int(round(seconds))
     if seconds >= 3600:
@@ -165,12 +198,20 @@ def _five_k_abort_rules(g: Guardrails) -> List[str]:
 
 
 # ------------------------------------------------------------------------ half
-def half_pace_range(temp_c: float, guardrails: Guardrails) -> Tuple[int, int]:
+def half_pace_range(
+    temp_c: float,
+    guardrails: Guardrails,
+    pb_half_sec: Optional[float] = None,
+) -> Tuple[int, int]:
     """Cool (15 C) 4:55-5:00, 22 C 5:01-5:06, +0.8 s/km per degree C.
 
     The 03/15 PB was 4:55/km at 12 C.  The 11/01 race ran 4:56/km for the
     first 13 km at 22 C and then faded to 5:28/km; the warm band is therefore
     5:01-5:06, not 4:55-5:00.
+
+    `pb_half_sec` lets a fresher half-marathon result move the band.  Without
+    it the band is frozen at the 03/15 PB forever, so a goal like 1:39 can
+    never become feasible no matter what the checkpoint says.
     """
     delta = heat_delta(
         temp_c,
@@ -178,6 +219,11 @@ def half_pace_range(temp_c: float, guardrails: Guardrails) -> Tuple[int, int]:
         guardrails.heat_base_temp_c,
         guardrails.heat_cap_sec,
     )
+    if pb_half_sec:
+        # Measured ability: PB pace +- 2 s/km.  The 03/15 PB was 4:55.3/km
+        # and the band was 4:55-5:00, i.e. [-1, +4] seconds around it.
+        pace = float(pb_half_sec) / HALF_KM
+        return _heated(pace - 1.0, pace + 4.0, delta)
     return _heated(
         guardrails.half_pace_cool_fast_sec,
         guardrails.half_pace_cool_slow_sec,
@@ -217,6 +263,7 @@ def half_race_plan(
     temp_c: float = 22.0,
     goal_sec: Optional[int] = None,
     guardrails: Optional[Guardrails] = None,
+    pb_half_sec: Optional[float] = None,
 ) -> Dict[str, Any]:
     g = guardrails or Guardrails()
     _validate_goal(goal_sec)
@@ -226,35 +273,47 @@ def half_race_plan(
         g.heat_base_temp_c,
         g.heat_cap_sec,
     )
-    fast, slow = half_pace_range(temp_c, g)
+    fast, slow = half_pace_range(temp_c, g, pb_half_sec)
 
-    # Cool-weather shape from the 03/15 PB, shifted by the same heat delta so
-    # the negative split survives: 5:00-5:03 / 4:55-5:00 / 4:50-4:55.
-    s0 = _heated(300, 303, delta)
-    s1 = _heated(295, 300, delta)
-    s2 = _heated(290, 295, delta)
-    segments = [
-        _segment("0–5km", s0[0], s0[1], g.half_first_half_hr_cap - 2, "不冲；人群里也不追"),
-        _segment("5–15km", s1[0], s1[1], g.half_first_half_hr_cap, "稳住；不因感觉好而加速"),
-        _segment(
-            "15–21.1km",
-            s2[0],
-            s2[1],
-            g.half_first_half_hr_cap + 2,
-            "有余力才加；任何时刻最高 %d" % g.half_max_hr,
-        ),
-    ]
-    first_cap = max(
-        int(round(g.half_first_km_cap_sec + delta)),
-        s0[1],
-    )
-
-    warnings: List[str] = []
     goal_pace = None
     goal_feasible = None
     if goal_sec:
         goal_pace = goal_sec / HALF_KM
+        # A goal is "feasible" when it is not faster than the current ability
+        # band.  Tolerance of 2 s/km keeps a goal that matches the band exactly
+        # from being rejected by rounding.
         goal_feasible = goal_pace >= fast - 2
+
+    # Cool-weather shape from the 03/15 PB, shifted by the same heat delta so
+    # the negative split survives: 5:00-5:03 / 4:55-5:00 / 4:50-4:55.
+    # When a feasible goal is given, the shape is rebuilt around the goal pace
+    # instead, so the card can never prescribe slower splits than the target.
+    if goal_feasible:
+        segments = _goal_shape(
+            goal_pace, delta, g.half_first_half_hr_cap, g.half_max_hr
+        )
+    else:
+        s0 = _heated(300, 303, delta)
+        s1 = _heated(295, 300, delta)
+        s2 = _heated(290, 295, delta)
+        segments = [
+            _segment("0–5km", s0[0], s0[1], g.half_first_half_hr_cap - 2, "不冲；人群里也不追"),
+            _segment("5–15km", s1[0], s1[1], g.half_first_half_hr_cap, "稳住；不因感觉好而加速"),
+            _segment(
+                "15–21.1km",
+                s2[0],
+                s2[1],
+                g.half_first_half_hr_cap + 2,
+                "有余力才加；任何时刻最高 %d" % g.half_max_hr,
+            ),
+        ]
+    first_cap = max(
+        int(round(g.half_first_km_cap_sec + delta)),
+        segments[0]["pace_slow_sec"],
+    )
+
+    warnings: List[str] = []
+    if goal_sec:
         if not goal_feasible:
             warnings.append(
                 "目标均配 %s 快于今天区间 %s；按区间跑，不要用目标配速起跑。"
@@ -265,6 +324,11 @@ def half_race_plan(
                 "目标均配 %s 慢于今天区间 %s；比赛卡按能力配速生成。"
                 "若目标是控制完赛，按均配 %s 执行，不要照分段表追快。"
                 % (_pace(goal_pace), _pace_range(fast, slow), _pace(goal_pace))
+            )
+        else:
+            warnings.append(
+                "分段已按目标均配 %s 生成：前 5km 慢 2s、中段持平、末段快 2s；"
+                "目标与分段同源，不会再出现卡片比目标慢的情况。" % _pace(goal_pace)
             )
     if temp_c >= 28.0:
         warnings.append("≥28°C：只建议完赛/训练，不冲 PB；每站补水，HR 优先。")
@@ -514,10 +578,11 @@ def race_plan(
     temp_c: float = 22.0,
     goal_sec: Optional[int] = None,
     guardrails: Optional[Guardrails] = None,
+    pb_half_sec: Optional[float] = None,
 ) -> Dict[str, Any]:
     key = (distance or "half").lower()
     if key in ("half", "hm", "21k", "半马"):
-        return half_race_plan(temp_c, goal_sec, guardrails)
+        return half_race_plan(temp_c, goal_sec, guardrails, pb_half_sec)
     if key in ("10k", "10km", "十公里"):
         return ten_k_race_plan(temp_c, goal_sec, guardrails)
     if key in ("5k", "5km", "五公里"):

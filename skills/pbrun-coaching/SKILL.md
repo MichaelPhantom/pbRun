@@ -57,14 +57,11 @@ description: 分析 pbRun (Garmin) 跑步数据出教练诊断报告、查最新
    小于目标就判「无纪录」。所以 `durationSeconds = null` 是**事实**（这个周期真没跑够），
    不是「约等于没到」；不要用「他跑过 21.09km 所以半马有成绩」去补一个数。
 7. **深度课表复盘**（挑一次高质量快课做，可选但出报告很加分）：`get_activity activityId` + `get_activity_laps`（分段）+ `get_activity_records`（逐秒）+ `get_activity_track`（轨迹/海拔剖面）。
-8. **恢复基线**（只要问题涉及「累不累 / 该不该上强度 / 是不是生病 / 基线有没有漂」，**必须**做，且优先于主观判断）：`get_daily_wellness startDate endDate`（默认最近 28 天）。
-   ⚠️ **不要用 `activities.resting_heart_rate_fit` 判基线**：它来自活动 FIT 的 `user_profile`，**只有训练日才有值**（真实库 225/368 ≈ 61%），休息日/生病日全空——正是最需要看的那几天。
+8. **恢复基线**（只要问题涉及「累不累 / 该不该上强度 / 是不是生病 / 基线有没有漂」，**必须**做，且优先于主观判断）：`get_daily_wellness startDate endDate`（默认最近 21~28 天）。
+   ⚠️ **不要用 `activities.resting_heart_rate_fit` 判基线**：它来自活动 FIT 的 `user_profile`，**只有训练日才有值**（真实库 225/368 ≈ 61%），休息日/生病日全空——正是最需要看的那几天。按天口径在 `daily_wellness`。
    ⚠️ **单日静息心率噪声 ±5**，趋势只看 `restingHr7dAvg`；HRV 看 `hrvWeeklyAvg` + `hrvStatus`，**连续 ≥3 天 LOW** 才算信号，单日 UNBALANCED 不写进结论。
-   ⚠️ 该工具返回 `empty: true` 时不要当成「一切正常」：说明这台机器的 `daily_wellness` 还没采集，先 `npm run sync:wellness`（需要已登录 connect.garmin.cn 的 CDP 页签）。
-8. **恢复基线（问「是不是累了 / 该不该上强度 / 是不是生病了」必做）**：`get_daily_wellness startDate endDate`（默认取最近 21~28 天）。
-   ⚠️ **不要用 `activities.resting_heart_rate_fit` 判基线** —— 它只在训练日有值（覆盖率约 61%），休息日与生病日全空，正是最该看的窗口。按天口径在 `daily_wellness`。
-   ⚠️ **单日静息心率有 ±5 拍噪声**，趋势用 `restingHr7dAvg`；**HRV 用 `hrvWeeklyAvg` + `hrvStatus`**，连续 ≥3 天 `LOW` 才算信号。
-   ⚠️ 若返回 `empty: true`，说明这台机器的库还没采集过健康数据：先跑 `npm run sync:wellness`（需要已登录的 connect.garmin.cn 页签），不要拿「没有数据」当「数据正常」。
+   ⚠️ 该工具返回 `empty: true` 时不要当成「一切正常」：说明这台机器的 `daily_wellness` 还没采集，先 `npm run sync:wellness`（需要已登录 connect.garmin.cn 的 CDP 页签），不要拿「没有数据」当「数据正常」。
+9. **能力归因**（VO2max/VDOT 下滑或跳变时必做，别只报曲线）：`garmin_vo2max`（月度 min/max/avg，跳变看逐日）+ `vdot_value`（过滤后的快课代表值）双序列定位变化端，再做三步归因——轻松端配速-心率耦合 → 快课刺激密度 → 异常跳变（高原红利）检测，按根因选处方方向。**下跌≠退步**：先排除高原红利衰减与快课断供，再谈有氧流失。完整流程/判读表/处方对照见 `references/vo2max-triage.md`。
 
 ## 快速查看最新数据（「看看/同步最新跑步数据」类轻量请求）
 
@@ -108,10 +105,13 @@ description: 分析 pbRun (Garmin) 跑步数据出教练诊断报告、查最新
   与项目内 `app/lib/sport.ts` 的 `RUNNING_ACTIVITY_TYPES` / `db.ts` 的 `runningTypeClause` 同一口径。
   **但负荷统计例外**：`get_training_load_analysis` 是合并口径（跑步 + 力量），不要自己去写跑步口径再算 ACWR —— 那会漏掉力量负荷。力量专属数据用 `get_strength_sessions` / `get_strength_loads`。
 - MCP 报 `NODE_MODULE_VERSION` 不匹配 = 宿主 Node 与 better-sqlite3 编译 ABI 不一致: 修法是换回与编译时一致的 Node 起 MCP (系统 /usr/bin/node) 或在该 Node 下 `npm rebuild better-sqlite3`; 无 prebuilt 二进制的 Node 版本 rebuild 会源码编译失败, 别死磕——直读 DB 优先, 修 MCP 交给事后运维。
+- **DB 直读前先 `PRAGMA table_info(<表>)` 摸列名，不要按 MCP 返回键名写 SQL**：MCP 键是 camelCase（`restingHr7dAvg`/`sleepTotalMinutes`），DB 实际列名不同（`resting_hr_7d_avg`/`sleeping_seconds`/`calendar_date`/`body_battery_at_wake`/`avg_stress_level`）——照返回键名写必报 no such column。daily_wellness 的睡眠时长列是 `sleeping_seconds`（秒），没有 *minutes 列。
+- **DB 周分组 `strftime('%Y-%W')` 与 app 的 ISO 周键不是同一套编号**：%W 虽以周一为界，但年初算 week 0 且跨年归属与 ISO 年不同，直接拿去对网站周卡会差一号；要与网站对数用 Python `datetime.isocalendar()` 拼 ISO 周键。
+- **比赛史挖掘：name LIKE 与长距离行两条路都要走再取并集**。① `name LIKE '%赛%' OR name LIKE '%马%' OR name LIKE '%Race%'`（中文「马拉松」可命中，**命中不了 Latin 名**如 "Tongliang Loong Marathon"）；② 跑步口径 + `distance >= 15` 的行（半马常以「长距离跑」样貌入库，用日期聚集 + 平均HR ≥165 识别比赛，训练长距离 HR 137-152）。PR 分桶 4.9-5.3 / 9.9-10.5 / 20.5-22 km；**全历史最好与当年最好分开算**（报「当年最好」必须年份过滤后再取桶内最小值，否则旧 PB 冒充）；落在桶内的快训练课也会成为「最好成绩」，引用时注明是训练课。
 
 ## 关键数据坑（每个都会浪费大量时间）
 
-- **vdot_value 只对 Z3+ 代表强度段计算，轻松/恢复跑为 null**。判断"峰值速度能力"要用**有 vdot 的快课**（间歇/阈值），别用历史均值——均值被大量轻松跑拉低，会严重低估跑者真实速度储备。报告里要区分"峰值 VDOT"和"日常 VDOT"。
+- **vdot_value 有两类噪声行，先过滤再解读**：① 轻松/恢复课**并非恒为 null**——部分轻松配速行带 25-33 的低值（低配速直通计算结果，不是能力信号）；② 停表/GPS 漂移行（7:12/km、8:08/km 这类）也会算出 vdot。**先按 配速 ≤ 6:15/km 过滤，再看课名**（阈值/间歇/节奏/比赛类才可信）；过滤后离散仍大时，用比赛与间歇的 laps 分段交叉验证。判断"峰值速度能力"用过滤后的快课代表值，别用历史均值——均值被大量轻松跑拉低，会严重低估跑者真实速度储备。报告里要区分"峰值 VDOT"和"日常 VDOT"。
 - **部分课表配速异常**（如 11:17/km、8:08/km、7:23/km）= 停表/步行/GPS 漂移计入用时。做统计和 PR 判断前先识别剔除，别当成真实能力，也别据此下"跑者变慢"结论。
 - **get_activity_records / get_activity_track 输出巨大**（1MB+，自动落 spillover 文件）。用 `execute_code` + hermes_tools.read_file 读盘处理，**不要重拉 API**。逐秒 records 的 cadence/power/pace 等有 None，聚合排序前先 `if x is not None` 过滤，否则 `TypeError: '<' not supported between NoneType and int`。
 - **time_in_hr_zone / time_in_power_zone 是 JSON 字符串数组，长度恒为 5，索引 0 = Z1**（`[Z1,Z2,Z3,Z4,Z5]`，**没有**「低于 Z1」这一项；真实库**全部活动**与全部有功率的活动都是恰好 5 个元素，无一例外）。需 json.parse 后按索引直接跨活动聚合。活动级区间边界看该活动的 `hr_zone_boundaries`（设备原始，21 套方案），app 的 5 区一律由 `resolveMaxHr()`（`.env MAX_HR`）本地重算，与全局 get_hr_zone_analysis 的 zoneRanges 同源，但**设备原始边界不可跨活动比较**。
@@ -119,6 +119,7 @@ description: 分析 pbRun (Garmin) 跑步数据出教练诊断报告、查最新
 - get_activity 还提供官方指标：`garmin_vo2max`（官方值，区别于本地推算的 vdot_value）、`threshold_heart_rate`、`recovery_time`、`primary_benefit`、`user_weight`（公斤，供功率体重比）。这些是教练画像的好料，一次抓齐。
 - ⚠️ **不要拿 `user_height` / `resting_heart_rate_fit` / `hr_zone_boundaries` 当个人指标**：前两者是**设备配置快照**（`resting_heart_rate_fit` 覆盖约六成活动、仅 7 个取值 42–48，同一天多条活动同值；`user_height` 全库只有 3 个取值且无任何计算引用），`hr_zone_boundaries` 是设备原始边界（22 套方案随固件而变）。app 的心率区间一律走 `resolveMaxHr()` 本地重算，跨活动才可比。
   **要按天看静息心率 / HRV / 睡眠 / Body Battery，用 `daily_wellness`（`get_daily_wellness`）**，它按天采集、休息日也有值；`resting_heart_rate_fit` 只作历史旁证，不作基线。
+- ⚠️ **设备配置 maxHR 与实测 maxHR 可差 10+ 拍**（真实库配置 180，比赛/快课实测 192-196）：按配置算的区间边界会把实际仍在 Z4 的强度判进 Z5。报告的心率红线与「心率贴上限」结论以**实测锚点**为准（同配速比赛 HR、同型课 HR 序列），配置值只用于复现 app 显示。
 - ⚠️ **`hrv_rmssd` 不要用来判断单次训练的恢复状态**（详见下节「HRV 的正确用法」）。
 - ⚠️ **日期/时间一律是业务时区（固定 +480，Asia/Shanghai），不是 UTC 也不是本机时区**。
   `achievedAt` / `longestRunDate` / `start_time` 都是带 `Z` 的 UTC ISO，但**展示日期必须走
