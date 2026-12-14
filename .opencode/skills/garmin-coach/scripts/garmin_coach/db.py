@@ -402,6 +402,60 @@ def is_quality_activity(row: Dict[str, Any], min_share: float = 0.10, min_second
     return share >= min_share or hard >= min_seconds
 
 
+#: Hours of sleep that repays the night's training and repair work.  Used only
+#: to accumulate debt over the window, never as a pass/fail line.
+SLEEP_DEBT_TARGET_HOURS = 7.0
+#: A night scoring below this is a fragmented night, not a short one.
+SLEEP_SCORE_POOR_FLOOR = 50
+
+
+def _pct(part: Any, whole: Any) -> Optional[float]:
+    """Percentage, or ``None`` when either side is missing.
+
+    A missing stage must never become 0%: "no REM data" and "no REM at all"
+    are opposite conclusions and would invert the sleep verdict.
+    """
+    if part is None or whole is None:
+        return None
+    try:
+        part = float(part)
+        whole = float(whole)
+    except (TypeError, ValueError):
+        return None
+    if whole <= 0:
+        return None
+    return round(100.0 * part / whole, 1)
+
+
+def sleep_architecture(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Sleep *structure* for one night: efficiency, REM%, deep%, awake minutes.
+
+    Duration alone is not sleep.  6.8 h with 90 min awake and 7% REM is a
+    fragmented night — the watch reports all of it, but only ``sleeping_seconds``
+    ever reached the recovery model, so five such nights in a row read "green".
+    These are the numbers that make the difference visible.
+
+    Every field degrades to ``None`` rather than guessing: an indoor night with
+    no strap has no sleep score, and a night synced before the payload has no
+    awake time.  Unknown is not good.
+    """
+    asleep = float(row.get("sleeping_seconds") or 0)
+    awake = row.get("sleep_awake_seconds")
+    architecture = {
+        "date": row.get("calendar_date"),
+        "score": row.get("sleep_score"),
+        "asleep_hours": round(asleep / 3600.0, 2) if asleep else None,
+        "awake_min": round(float(awake) / 60.0) if awake is not None else None,
+        "rem_pct": _pct(row.get("sleep_rem_seconds"), asleep or None),
+        "deep_pct": _pct(row.get("sleep_deep_seconds"), asleep or None),
+        # Efficiency is time asleep over time in bed, and "in bed" is the sum
+        # the watch itself reports (asleep + awake).  Without the awake time
+        # there is no denominator, so it is unknown rather than 100%.
+        "efficiency": _pct(asleep or None, (asleep + float(awake)) if asleep and awake is not None else None),
+    }
+    return architecture
+
+
 def summarize_wellness(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Turn raw wellness rows into the handful of numbers a coach reads."""
     if not rows:
@@ -413,6 +467,24 @@ def summarize_wellness(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         for r in rows[-3:]
         if r.get("sleeping_seconds")
     ]
+    nights = [sleep_architecture(r) for r in rows]
+    tonight = nights[-1]
+
+    # A single bad night is life; three in a row is a pattern.  Count backwards
+    # from the newest night so an interrupted streak resets honestly.
+    score_streak = 0
+    for night in reversed(nights):
+        if night.get("score") is not None and night["score"] < SLEEP_SCORE_POOR_FLOOR:
+            score_streak += 1
+        else:
+            break
+
+    scores = [n["score"] for n in nights if n.get("score") is not None]
+    debt = sum(
+        max(0.0, SLEEP_DEBT_TARGET_HOURS - n["asleep_hours"])
+        for n in nights
+        if n.get("asleep_hours")
+    )
     return {
         "available": True,
         "date": latest.get("calendar_date"),
@@ -423,6 +495,16 @@ def summarize_wellness(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "sleep_3d_avg": round(sum(recent_sleep) / len(recent_sleep), 2) if recent_sleep else None,
         "deep_min": round((latest.get("sleep_deep_seconds") or 0) / 60.0) if latest.get("sleep_deep_seconds") else None,
         "rem_min": round((latest.get("sleep_rem_seconds") or 0) / 60.0) if latest.get("sleep_rem_seconds") else None,
+        # --- sleep architecture (v2.4) ---------------------------------
+        "sleep_efficiency": tonight.get("efficiency"),
+        "sleep_awake_min": tonight.get("awake_min"),
+        "sleep_rem_pct": tonight.get("rem_pct"),
+        "sleep_deep_pct": tonight.get("deep_pct"),
+        "sleep_score_streak": score_streak,
+        "sleep_score_avg": round(sum(scores) / len(scores), 1) if scores else None,
+        "sleep_debt_hours": round(debt, 1) if debt else 0.0,
+        "sleep_window_days": len(nights),
+        "sleep_nights": nights,
         "sleep_hr": latest.get("sleep_avg_heart_rate"),
         "hrv_last": latest.get("hrv_last_night_avg"),
         "hrv_week": latest.get("hrv_weekly_avg"),

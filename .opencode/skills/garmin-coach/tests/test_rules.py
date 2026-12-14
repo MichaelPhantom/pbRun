@@ -10,6 +10,7 @@ from garmin_coach.rules import (
     build_prescription,
     detect_conflicts,
     quality_dose,
+    sleep_quality,
     recovery_status,
 )
 
@@ -737,3 +738,201 @@ def test_actual_quality_outside_spacing_does_not_block():
         },
     )
     assert result["decision"] == "quality"
+
+
+# --------------------------------------------------- sleep architecture (v2.4)
+def sleep_row(date, hours, score, awake_min, rem_min, deep_min=60, rhr=44, bb=90):
+    return {
+        "calendar_date": date,
+        "resting_heart_rate": rhr,
+        "resting_hr_7d_avg": rhr,
+        "sleeping_seconds": hours * 3600,
+        "sleep_score": score,
+        "sleep_awake_seconds": awake_min * 60,
+        "sleep_rem_seconds": rem_min * 60,
+        "sleep_deep_seconds": deep_min * 60,
+        "hrv_status": "BALANCED",
+        "hrv_last_night_avg": 90,
+        "hrv_weekly_avg": 87,
+        "body_battery_at_wake": bb,
+        "body_battery_lowest": 20,
+        "avg_stress_level": 8,
+    }
+
+
+def fragmented_week():
+    """Exactly the 12/10-12/14 run: green duration, broken architecture."""
+    return summarize_wellness(
+        [
+            sleep_row("2026-12-10", 5.27, 48, 150, 33),
+            sleep_row("2026-12-11", 5.13, 46, 172, 18),
+            sleep_row("2026-12-12", 6.05, 45, 105, 15),
+            sleep_row("2026-12-13", 6.05, 46, 155, 31),
+            sleep_row("2026-12-14", 6.75, 47, 90, 29, deep_min=69),
+        ]
+    )
+
+
+def healthy_night():
+    return summarize_wellness([sleep_row("2026-12-14", 7.4, 82, 12, 95, deep_min=70)])
+
+
+def test_sleep_quality_reads_architecture_not_duration():
+    g = Guardrails()
+    good = sleep_quality(healthy_night(), g)
+    assert good["level"] == "good"
+    assert good["dose_ceiling"] == "full"
+
+    poor = sleep_quality(fragmented_week(), g)
+    assert poor["level"] == "poor"
+    assert poor["dose_ceiling"] == "reduced"
+    assert any("连续 5 晚" in r for r in poor["reasons"])
+
+
+def test_sleep_quality_does_not_flip_the_recovery_level():
+    """RHR 44 / BB 90 / HRV 91 with bad sleep is still a green morning.
+
+    The two axes answer different questions.  Merging them would have declared
+    this morning amber, which would have cut a 6.5 km easy run to 4 km for no
+    physiological reason — the autonomic system is fine, the repair is not.
+    """
+    g = Guardrails()
+    wellness = fragmented_week()
+    recovery = recovery_status(wellness, g)
+    assert recovery["level"] == "green"
+    assert recovery["sleep_quality"]["level"] == "poor"
+
+
+def test_single_fragmented_night_is_not_a_pattern():
+    g = Guardrails()
+    one_night = summarize_wellness([sleep_row("2026-12-14", 6.2, 62, 70, 40)])
+    result = sleep_quality(one_night, g)
+    assert result["level"] == "fragmented"
+    assert result["dose_ceiling"] == "full"
+
+
+def test_sleep_quality_unknown_without_payload():
+    g = Guardrails()
+    assert sleep_quality({"available": False}, g)["level"] == "unknown"
+    assert sleep_quality(summarize_wellness([{"calendar_date": "2026-12-14"}]), g)["level"] == "unknown"
+
+
+def test_quality_dose_is_capped_by_fragmented_sleep():
+    """A green morning after five broken nights buys 3x4, not 4x4."""
+    g = Guardrails()
+    recovery = recovery_status(fragmented_week(), g)
+    assert recovery["level"] == "green"
+    dose = quality_dose(recovery, g, 6.75, 44)
+    assert dose["mode"] == "reduced"
+    assert dose["work_min"] == 12
+    assert "睡眠" in dose["reason"]
+
+    healthy = recovery_status(healthy_night(), g)
+    assert quality_dose(healthy, g, 7.4, 44)["mode"] == "full"
+
+
+def test_quality_prescription_downgrades_on_fragmented_sleep():
+    plan = load_plan()
+    g = Guardrails(gate_test_date="2027-02-07")
+    result = build_prescription(plan, "2026-12-03", recovery_status(fragmented_week(), g), g)
+    assert result["decision"] == "quality_reduced"
+    assert result["prescription"]["hr_cap"] == 178
+    assert result["prescription"]["work_min"] == 12
+    assert "3×4min" in result["prescription"]["structure"]
+
+
+def test_sleep_architecture_conflict_is_reported():
+    g = Guardrails()
+    conflicts = detect_conflicts(
+        load_plan(), fragmented_week(), g, current_half_pb=PB, today=TODAY
+    )
+    codes_found = [c["code"] for c in conflicts]
+    assert "SLEEP_ARCHITECTURE_POOR" in codes_found
+    entry = [c for c in conflicts if c["code"] == "SLEEP_ARCHITECTURE_POOR"][0]
+    assert entry["severity"] == "warn"
+    assert "连续 5 晚" in entry["detail"]
+
+    healthy_codes = [
+        c["code"]
+        for c in detect_conflicts(
+            load_plan(), healthy_night(), g, current_half_pb=PB, today=TODAY
+        )
+    ]
+    assert "SLEEP_ARCHITECTURE_POOR" not in healthy_codes
+
+
+def test_long_run_is_capped_by_fragmented_sleep():
+    plan = load_plan()
+    g = Guardrails()
+    result = build_prescription(
+        plan, "2026-12-05", recovery_status(fragmented_week(), g), g, recent_longest_km=15.33
+    )
+    assert result["decision"] == "long_run"
+    assert result["prescription"]["distance_km"] == 16.0
+    assert any("睡眠" in note and "封顶" in note for note in result["prescription"]["notes"])
+
+
+def test_long_run_keeps_distance_on_healthy_sleep():
+    plan = load_plan()
+    g = Guardrails()
+    result = build_prescription(
+        plan, "2026-12-05", recovery_status(healthy_night(), g), g, recent_longest_km=15.33
+    )
+    assert result["prescription"]["distance_km"] == 16.1
+
+
+def test_single_bad_night_is_poor_without_a_streak():
+    """One night at 82% efficiency + 90 min awake + 7% REM is bad on its own."""
+    g = Guardrails()
+    one_night = summarize_wellness([sleep_row("2026-12-14", 6.75, 47, 90, 29, deep_min=69)])
+    result = sleep_quality(one_night, g)
+    assert result["level"] == "poor"
+    assert result["dose_ceiling"] == "reduced"
+    assert any("觉醒 90min" in r for r in result["reasons"])
+    assert any("REM 7.2%" in r for r in result["reasons"])
+
+
+def test_sleep_reasons_never_repeat_the_same_axis():
+    """REM 7.2% is below both lines; it must be printed once, not twice."""
+    g = Guardrails()
+    result = sleep_quality(fragmented_week(), g)
+    rem_lines = [r for r in result["reasons"] if r.startswith("REM ")]
+    eff_lines = [r for r in result["reasons"] if r.startswith("睡眠效率")]
+    assert len(rem_lines) == 1
+    assert len(eff_lines) == 1
+
+
+def test_gate_sleep_confound_is_reported_when_gate_is_close():
+    g = Guardrails(gate_test_date="2026-12-19")
+    conflicts = detect_conflicts(
+        load_plan(), fragmented_week(), g, current_half_pb=PB, today=dt.date(2026, 12, 14)
+    )
+    found = [c for c in conflicts if c["code"] == "GATE_SLEEP_CONFOUND"]
+    assert len(found) == 1
+    assert "还有 5 天" in found[0]["detail"]
+    assert "顺延" in found[0]["recommendation"]
+
+    # A gate three weeks away is not confounded by tonight's sleep.
+    far = detect_conflicts(
+        load_plan(),
+        fragmented_week(),
+        Guardrails(gate_test_date="2027-01-23"),
+        current_half_pb=PB,
+        today=dt.date(2026, 12, 14),
+    )
+    assert "GATE_SLEEP_CONFOUND" not in [c["code"] for c in far]
+
+
+def test_fragmented_sleep_adds_a_start_hour_note():
+    """The start hour is the one lever the athlete controls every day."""
+    plan = load_plan()
+    g = Guardrails()
+    poor = build_prescription(
+        plan, "2026-12-01", recovery_status(fragmented_week(), g), g
+    )
+    assert any("19:00" in note and "5.44" in note for note in poor["prescription"]["notes"])
+
+    healthy = build_prescription(
+        plan, "2026-12-01", recovery_status(healthy_night(), g), g
+    )
+    assert not any("19:00" in note for note in healthy["prescription"]["notes"])

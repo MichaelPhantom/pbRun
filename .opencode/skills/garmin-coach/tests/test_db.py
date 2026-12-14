@@ -203,3 +203,67 @@ def test_last_quality_run_skips_easy_runs(tmp_path):
     # quality run before 12/02; 12/01's recovery run must not win.
     assert found is not None
     assert found["activity_id"] == 2
+
+
+# ------------------------------------------------------- sleep architecture (v2.4)
+def _sleep_row(date, hours, score, awake_min, rem_min, deep_min):
+    return {
+        "calendar_date": date,
+        "resting_heart_rate": 44,
+        "sleeping_seconds": hours * 3600,
+        "sleep_score": score,
+        "sleep_awake_seconds": awake_min * 60,
+        "sleep_rem_seconds": rem_min * 60,
+        "sleep_deep_seconds": deep_min * 60,
+    }
+
+
+def test_sleep_architecture_computes_efficiency_and_shares():
+    from garmin_coach.db import sleep_architecture
+
+    night = sleep_architecture(_sleep_row("2026-12-14", 6.75, 47, 90, 29, 69))
+    assert night["asleep_hours"] == 6.75
+    # In bed = 6.75 h asleep + 1.5 h awake = 8.25 h -> 81.8% efficient.
+    assert night["efficiency"] == 81.8
+    assert night["awake_min"] == 90
+    assert night["rem_pct"] == 7.2
+    assert night["deep_pct"] == 17.0
+
+
+def test_sleep_architecture_returns_none_rather_than_guessing():
+    """A night synced before the payload must not read as a perfect night."""
+    from garmin_coach.db import sleep_architecture
+
+    night = sleep_architecture({"calendar_date": "2026-12-15", "sleeping_seconds": 6 * 3600})
+    assert night["score"] is None
+    assert night["awake_min"] is None
+    assert night["rem_pct"] is None
+    assert night["efficiency"] is None
+    assert night["asleep_hours"] == 6.0
+
+
+def test_summarize_wellness_tracks_score_streak_and_debt():
+    rows = [
+        _sleep_row("2026-12-10", 5.27, 48, 150, 33, 58),
+        _sleep_row("2026-12-11", 5.13, 46, 172, 18, 31),
+        _sleep_row("2026-12-12", 6.05, 45, 105, 15, 102),
+        _sleep_row("2026-12-13", 6.05, 46, 155, 31, 47),
+        _sleep_row("2026-12-14", 6.75, 47, 90, 29, 69),
+    ]
+    summary = summarize_wellness(rows)
+    assert summary["sleep_score_streak"] == 5
+    assert summary["sleep_score_avg"] == 46.4
+    assert summary["sleep_awake_min"] == 90
+    assert summary["sleep_rem_pct"] == 7.2
+    # 7.0 h target over 5 nights: 1.73 + 1.87 + 0.95 + 0.95 + 0.25 = 5.75 h
+    assert summary["sleep_debt_hours"] == 5.8
+    assert summary["sleep_window_days"] == 5
+
+
+def test_summarize_wellness_streak_resets_on_a_good_night():
+    rows = [
+        _sleep_row("2026-12-12", 6.0, 45, 100, 20, 60),
+        _sleep_row("2026-12-13", 6.0, 46, 100, 20, 60),
+        _sleep_row("2026-12-14", 7.2, 82, 12, 90, 70),
+    ]
+    assert summarize_wellness(rows)["sleep_score_streak"] == 0

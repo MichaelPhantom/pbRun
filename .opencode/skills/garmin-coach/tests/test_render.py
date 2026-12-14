@@ -4,7 +4,13 @@ import json
 from conftest import FIXTURES
 from garmin_coach.db import summarize_wellness
 from garmin_coach.model import find_day, find_week, normalize_plan
-from garmin_coach.render import render_brief, render_day, render_plan, render_week
+from garmin_coach.render import (
+    render_brief,
+    render_day,
+    render_plan,
+    render_week,
+    render_week_vs_actual,
+)
 from garmin_coach.rules import Guardrails, build_prescription, detect_conflicts, recovery_status
 
 TODAY = dt.date(2026, 12, 1)
@@ -161,3 +167,152 @@ def test_render_week_vs_actual_marks_completed():
     }
     text = render_brief(brief)
     assert "| 2026-12-01 | 周二 | 跑前激活1、基础训练 | 8.7 | 恢复跑 | 4.0 | 126 | 完成 |" in text
+
+
+def test_render_brief_shows_sleep_architecture():
+    """Duration and repair must both be visible; the old table showed only hours."""
+    plan = load_plan()
+    wellness = summarize_wellness(
+        [
+            {
+                "calendar_date": "2026-11-30",
+                "resting_heart_rate": 44,
+                "sleeping_seconds": 6.75 * 3600,
+                "sleep_score": 47,
+                "sleep_awake_seconds": 90 * 60,
+                "sleep_rem_seconds": 29 * 60,
+                "sleep_deep_seconds": 69 * 60,
+                "hrv_status": "BALANCED",
+                "body_battery_at_wake": 90,
+            }
+        ]
+    )
+    recovery = recovery_status(wellness, Guardrails())
+    assert recovery["level"] == "green"
+    prescription = build_prescription(plan, "2026-12-01", recovery, Guardrails())
+    text = render_brief(
+        {
+            "date": "2026-12-01",
+            "plan": plan,
+            "week": find_week(plan, "2026-12-01"),
+            "recovery": recovery,
+            "wellness": wellness,
+            "load": {"available": False},
+            "activities": [],
+            "conflicts": [],
+            "prescription": prescription,
+        }
+    )
+    assert "## 恢复状态：绿灯" in text
+    assert "### 睡眠结构：修复不足" in text
+    assert "82%" in text  # efficiency
+    assert "90 min" in text  # awake
+    assert "7.2%" in text  # REM share
+    assert "剂量封顶" in text
+
+
+def test_week_vs_actual_follows_p1_overlay_and_todays_prescription():
+    """The table must not contradict the headline.
+
+    Regression: the brief said "轻松跑" at the top while this table showed
+    "休息 / 按计划休息" for the same day, because the table read Garmin's raw
+    plan and the prescription read the P1 overlay.
+    """
+    plan = load_plan()
+    g = Guardrails(
+        gate_test_date="2026-12-19",
+        p1_sessions={"2026-12-01": "easy", "2026-12-02": "rest"},
+    )
+    recovery = recovery_status(amber_wellness(), g)
+    prescription = build_prescription(plan, "2026-12-01", recovery, g)
+    text = render_week_vs_actual(
+        plan,
+        find_week(plan, "2026-12-01"),
+        [],
+        g,
+        today="2026-12-01",
+        prescription=prescription,
+    )
+    # Today's row comes from the prescription, not from Garmin's workout names.
+    assert "恢复跑（今日处方）" in text
+    assert "今日待执行" in text
+    # A P1 rest day is a scheduled outcome, not a missed session.
+    assert "| 2026-12-02 | 周三 | 休息（P1） | - | - | - | - | 按计划休息 |" in text
+
+
+def test_week_vs_actual_keeps_actual_activity_over_prescription():
+    """Once a run exists, the row reports it instead of the planned decision."""
+    plan = load_plan()
+    g = Guardrails(p1_sessions={"2026-12-01": "easy"})
+    recovery = recovery_status(amber_wellness(), g)
+    prescription = build_prescription(plan, "2026-12-01", recovery, g)
+    text = render_week_vs_actual(
+        plan,
+        find_week(plan, "2026-12-01"),
+        [
+            {
+                "start_time_local": "2026-12-01T07:00:00.000",
+                "name": "恢复跑",
+                "activity_type": "running",
+                "distance": 4.0,
+                "average_heart_rate": 126,
+            }
+        ],
+        g,
+        today="2026-12-01",
+        prescription=prescription,
+    )
+    assert "| 2026-12-01 | 周二 | 轻松跑（P1） | - | 恢复跑 | 4.0 | 126 | 完成 |" in text
+
+
+def test_next_days_follow_p1_overlay_and_gate():
+    """The 7-day table must show what will be run, not Garmin's raw rows."""
+    plan = load_plan()
+    g = Guardrails(
+        gate_test_date="2026-12-19",
+        p1_sessions={
+            "2026-12-15": "easy",
+            "2026-12-16": "rest",
+            "2026-12-17": "quality",
+        },
+    )
+    recovery = recovery_status(amber_wellness(), g)
+    prescription = build_prescription(plan, "2026-12-14", recovery, g)
+    text = render_brief(
+        {
+            "date": "2026-12-14",
+            "plan": plan,
+            "week": find_week(plan, "2026-12-01"),
+            "recovery": recovery,
+            "wellness": amber_wellness(),
+            "load": {"available": False},
+            "activities": [],
+            "conflicts": [],
+            "prescription": prescription,
+            "guardrails": g,
+        }
+    )
+    # P1-owned days replace Garmin's rows and targets.
+    assert "| 2026-12-15 | 周二 | 轻松跑（P1） | HR≤133 | 5–6.5km |" in text
+    assert "| 2026-12-16 | 周三 | 休息（P1） | - | - |" in text
+    assert "| 2026-12-17 | 周四 | 阈值课（P1） | HR176–178 | 4×4min |" in text
+    # The gate is named as the gate, not as Garmin's sprint.
+    assert "| 2026-12-19 | 周六 | G1 闸门 | 10.0km/h ≤137 | 30:00 |" in text
+
+
+def test_next_days_without_guardrails_keeps_garmin_rows():
+    """No guardrails means plan-only mode; Garmin's rows are all there is."""
+    text = render_brief(
+        {
+            "date": "2026-12-01",
+            "plan": load_plan(),
+            "week": find_week(load_plan(), "2026-12-01"),
+            "recovery": {"level": "unknown", "label": "未知", "reasons": [], "metrics": {}},
+            "wellness": {},
+            "load": {"available": False},
+            "activities": [],
+            "conflicts": [],
+            "prescription": {"headline": "无", "reasons": [], "garmin": [], "prescription": None},
+        }
+    )
+    assert "冲刺训练" in text

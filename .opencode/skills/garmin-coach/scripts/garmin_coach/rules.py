@@ -123,6 +123,23 @@ class Guardrails:
     hrv_low_days_red: int = 2
     pain_red: int = 2                      # >2/10 is a stop-running red flag
 
+    # ------------------------------------------- sleep architecture (v2.4)
+    # Duration says whether there was time to sleep.  Architecture says whether
+    # the sleep actually repaired anything.  These never flip the recovery
+    # level on their own — see ``sleep_quality`` for why — they only cap the
+    # dose and surface a lever.
+    sleep_score_green: int = 60            # Garmin sleep score; <60 = fragmented
+    sleep_score_poor_streak_days: int = 3  # 3 nights in a row is a pattern
+    sleep_efficiency_green: float = 85.0   # asleep / in-bed, percent
+    sleep_efficiency_poor: float = 80.0    # clinical insomnia line
+    sleep_awake_amber_min: int = 90        # awake minutes in one night
+    sleep_rem_green_pct: float = 12.0      # REM share of sleep
+    sleep_rem_poor_pct: float = 10.0       # markedly low REM share
+    sleep_poor_axes: int = 2               # how many broken axes make a bad night
+    #: Late starts wreck this athlete's sleep (corr -0.37, n=23).  Used for the
+    #: advice text only; the model never predicts sleep from a start hour.
+    late_run_hour: int = 19
+
     # ------------------------------------------------- P1 periodization overlay
     # Garmin only materializes two weeks and its day type is an input, not the
     # authority.  Dates pinned here override Garmin: "long_run", "quality",
@@ -203,6 +220,140 @@ def _conflict(code: str, severity: str, title: str, detail: str, recommendation:
 
 
 # ------------------------------------------------------------------- recovery
+def sleep_quality(wellness: Optional[Dict[str, Any]], guardrails: Guardrails) -> Dict[str, Any]:
+    """The second recovery axis: did the sleep actually repair anything?
+
+    Duration and architecture answer different questions, so they are not
+    merged into one score:
+
+    * duration ("睡眠 6.8h") says whether there was *time* to recover.  It is
+      what the green/amber/red gate already judges.
+    * architecture ("6.8h 里醒了 90min、REM 7%") says whether the time *worked*.
+      Five nights of that is a repair debt that duration alone cannot see.
+
+    Architecture deliberately does **not** flip the recovery level.  RHR 44,
+    BB 90 and HRV 91 with fragmented sleep is not the same body as RHR 48 and
+    BB 62 with fragmented sleep, and treating them alike would trade real
+    training for a number.  What architecture does instead is cap the *dose*:
+    a fragmented week cannot buy a full threshold block or a longer long run,
+    because those are the two sessions that spend the repair budget.
+
+    Levels:
+
+    ``good``        score >= 60, efficiency >= 85%, awake < 90 min, REM >= 12%
+    ``fragmented``  one or two of those fail, but nothing is badly broken
+    ``poor``        three consecutive nights scoring < 50, or a single night
+                    that breaks two *structural* axes at once (efficiency
+                    under 80% / 90+ min awake / REM under 10%)
+    ``unknown``     no sleep payload at all
+    """
+    metrics = {
+        "score": wellness.get("sleep_score") if wellness else None,
+        "score_streak": (wellness or {}).get("sleep_score_streak"),
+        "score_avg": (wellness or {}).get("sleep_score_avg"),
+        "efficiency": (wellness or {}).get("sleep_efficiency"),
+        "awake_min": (wellness or {}).get("sleep_awake_min"),
+        "rem_pct": (wellness or {}).get("sleep_rem_pct"),
+        "deep_pct": (wellness or {}).get("sleep_deep_pct"),
+        "debt_hours": (wellness or {}).get("sleep_debt_hours"),
+        "window_days": (wellness or {}).get("sleep_window_days"),
+        "long_run_cap_km": guardrails.long_run_min_km,
+    }
+    if not wellness or not wellness.get("available"):
+        return {
+            "level": "unknown",
+            "label": "未知",
+            "reasons": ["没有睡眠数据"],
+            "metrics": metrics,
+            "dose_ceiling": "full",
+        }
+
+    score = metrics["score"]
+    streak = metrics["score_streak"] or 0
+    efficiency = metrics["efficiency"]
+    awake = metrics["awake_min"]
+    rem_pct = metrics["rem_pct"]
+
+    if score is None and efficiency is None and awake is None and rem_pct is None:
+        return {
+            "level": "unknown",
+            "label": "未知",
+            "reasons": ["有日期但没有睡眠结构数据"],
+            "metrics": metrics,
+            "dose_ceiling": "full",
+        }
+
+    reasons = []  # type: List[str]
+
+    # Judge each axis once.  The same axis has a soft line (fragmented) and a
+    # hard line (poor), and reporting both would print "REM 7.2% < 10%" next to
+    # "REM 7.2% < 12%" in the same sentence.
+    score_soft = score is not None and score < guardrails.sleep_score_green
+    eff_soft = efficiency is not None and efficiency < guardrails.sleep_efficiency_green
+    eff_hard = efficiency is not None and efficiency < guardrails.sleep_efficiency_poor
+    awake_soft = awake is not None and awake >= guardrails.sleep_awake_amber_min
+    rem_soft = rem_pct is not None and rem_pct < guardrails.sleep_rem_green_pct
+    rem_hard = rem_pct is not None and rem_pct < guardrails.sleep_rem_poor_pct
+
+    # Structural breakage is judged on the night itself, not on a streak: one
+    # night at 82% efficiency, 90 min awake and 7% REM is a bad night even if
+    # it is the first one.  The streak rule catches the slower pattern.
+    structural_axes = []  # type: List[str]
+    if eff_hard:
+        structural_axes.append("睡眠效率 %.0f%% < %.0f%%" % (efficiency, guardrails.sleep_efficiency_poor))
+    if awake_soft:
+        structural_axes.append("觉醒 %dmin ≥ %d" % (awake, guardrails.sleep_awake_amber_min))
+    if rem_hard:
+        structural_axes.append("REM %.1f%% < %.0f%%" % (rem_pct, guardrails.sleep_rem_poor_pct))
+
+    streak_poor = streak >= guardrails.sleep_score_poor_streak_days
+    if streak_poor:
+        reasons.append("连续 %d 晚睡眠分 < %d（今晚 %s）" % (streak, 50, score if score is not None else "-"))
+    if len(structural_axes) >= guardrails.sleep_poor_axes:
+        reasons.extend(structural_axes)
+    poor = bool(reasons)
+
+    fragmented_reasons = []  # type: List[str]
+    if score_soft:
+        fragmented_reasons.append("睡眠分 %s < %d" % (score, guardrails.sleep_score_green))
+    if eff_soft:
+        fragmented_reasons.append("睡眠效率 %.0f%% < %.0f%%" % (efficiency, guardrails.sleep_efficiency_green))
+    if awake_soft:
+        fragmented_reasons.append("觉醒 %dmin ≥ %d" % (awake, guardrails.sleep_awake_amber_min))
+    if rem_soft:
+        fragmented_reasons.append("REM %.1f%% < %.0f%%" % (rem_pct, guardrails.sleep_rem_green_pct))
+
+    if poor:
+        level, label = "poor", "修复不足"
+        # One line per axis: a hard-axis line already covers its soft version,
+        # and the streak line already names the score.
+        extra = []
+        if score_soft and not streak_poor:
+            extra.append("睡眠分 %s < %d" % (score, guardrails.sleep_score_green))
+        if eff_soft and not eff_hard:
+            extra.append("睡眠效率 %.0f%% < %.0f%%" % (efficiency, guardrails.sleep_efficiency_green))
+        if rem_soft and not rem_hard:
+            extra.append("REM %.1f%% < %.0f%%" % (rem_pct, guardrails.sleep_rem_green_pct))
+        reasons = reasons + extra
+        dose_ceiling = "reduced"
+    elif fragmented_reasons:
+        level, label = "fragmented", "碎片化"
+        reasons = fragmented_reasons
+        dose_ceiling = "full"
+    else:
+        level, label = "good", "良好"
+        reasons = ["睡眠分、效率、觉醒、REM 均在绿灯区"]
+        dose_ceiling = "full"
+
+    return {
+        "level": level,
+        "label": label,
+        "reasons": reasons,
+        "metrics": metrics,
+        "dose_ceiling": dose_ceiling,
+    }
+
+
 def recovery_status(wellness: Optional[Dict[str, Any]], guardrails: Guardrails) -> Dict[str, Any]:
     if not wellness or not wellness.get("available"):
         return {
@@ -308,10 +459,15 @@ def recovery_status(wellness: Optional[Dict[str, Any]], guardrails: Guardrails) 
         level = "amber"
 
     label = {"green": "绿灯", "amber": "黄灯", "red": "红灯"}.get(level, level)
+    # The second axis.  Kept separate from `level` on purpose: a green
+    # autonomic morning with a fragmented week is still green, but it must not
+    # buy a full threshold block.  See sleep_quality() for the reasoning.
+    quality = sleep_quality(wellness, guardrails)
     return {
         "level": level,
         "label": label,
         "reasons": reasons or ["RHR、睡眠、HRV、Body Battery 均在绿灯区"],
+        "sleep_quality": quality,
         "metrics": {
             "rhr": rhr,
             "sleep_hours": sleep,
@@ -319,6 +475,12 @@ def recovery_status(wellness: Optional[Dict[str, Any]], guardrails: Guardrails) 
             "bb_wake": bb,
             "hrv_status": hrv_status,
             "pain": pain,
+            "sleep_efficiency": quality["metrics"].get("efficiency"),
+            "sleep_awake_min": quality["metrics"].get("awake_min"),
+            "sleep_rem_pct": quality["metrics"].get("rem_pct"),
+            "sleep_score": quality["metrics"].get("score"),
+            "sleep_score_streak": quality["metrics"].get("score_streak"),
+            "sleep_debt_hours": quality["metrics"].get("debt_hours"),
         },
     }
 
@@ -337,6 +499,13 @@ def quality_dose(
     176-178.  Anything worse is a recovery day.  This avoids both extremes:
     never training intensity while waiting for a perfect morning, and never
     spending the threshold budget on a compromised day.
+
+    v2.4: architecture is a *ceiling*, never a promotion.  A green morning with
+    three fragmented nights behind it still reads green — RHR, BB and HRV say
+    the autonomic system is fine — but it may not buy the full block, because
+    the full block is exactly the session that spends the repair budget that
+    the fragmented sleep failed to refill.  Duration shortfalls keep their
+    existing hard behaviour; architecture only ever reduces.
     """
     level = recovery.get("level")
     if level == "red":
@@ -362,6 +531,19 @@ def quality_dose(
             "structure": "3×4min（工作段 HR %d–%d，组间 2min 慢跑）"
             % (guardrails.quality_interval_hr_floor, guardrails.quality_reduced_hr_cap),
             "reason": "恢复黄灯：最低剂量 3×4min，HR≤%d" % guardrails.quality_reduced_hr_cap,
+        }
+
+    architecture = recovery.get("sleep_quality") or {}
+    if architecture.get("dose_ceiling") == "reduced":
+        return {
+            "mode": "reduced",
+            "work_min": guardrails.quality_reduced_work_min,
+            "hr_floor": guardrails.quality_interval_hr_floor,
+            "hr_cap": guardrails.quality_reduced_hr_cap,
+            "structure": "3×4min（工作段 HR %d–%d，组间 2min 慢跑）"
+            % (guardrails.quality_interval_hr_floor, guardrails.quality_reduced_hr_cap),
+            "reason": "恢复绿灯但睡眠%s：封顶最低剂量 3×4min，HR≤%d"
+            % (architecture.get("label") or "修复不足", guardrails.quality_reduced_hr_cap),
         }
 
     return {
@@ -846,6 +1028,30 @@ def detect_conflicts(
                         today.isoformat(),
                     )
                 )
+            # The gate reads a fixed treadmill pace against heart rate, so a
+            # fragmented night does not just feel bad — it inflates the number
+            # and makes the next four weeks' dosing wrong.  A green morning is
+            # necessary but not sufficient.
+            gate_quality = gate_recovery.get("sleep_quality") or {}
+            if gate_quality.get("level") == "poor":
+                conflicts.append(
+                    _conflict(
+                        "GATE_SLEEP_CONFOUND",
+                        "warn",
+                        "闸门读数会被睡眠污染",
+                        "距 %s 闸门还有 %d 天；睡眠%s：%s。固定配速下，睡眠不足会直接抬高心率读数。"
+                        % (
+                            guardrails.gate_test_date,
+                            days_to_gate,
+                            gate_quality.get("label"),
+                            "；".join(gate_quality.get("reasons") or []),
+                        ),
+                        "闸门前 2 晚按 %.1fh 目标补觉；测日晨起睡眠分仍 <50 就把闸门顺延一天，"
+                        "不要用被污染的读数重排后面四周的剂量。"
+                        % guardrails.sleep_green_hours,
+                        today.isoformat(),
+                    )
+                )
 
     # Recovery gate
     recovery = recovery_status(wellness, guardrails)
@@ -873,6 +1079,35 @@ def detect_conflicts(
                     _pace(guardrails.recovery_pace_fast_sec),
                     _pace(guardrails.recovery_pace_slow_sec),
                 ),
+                today.isoformat(),
+            )
+        )
+
+    # Sleep architecture.  Duration already drives the level above; this is the
+    # second axis, so it is reported separately instead of being folded into
+    # RECOVERY_AMBER.  A green autonomic morning with five fragmented nights
+    # must not read as "all clear" just because 6.75 h cleared the duration bar.
+    quality = recovery.get("sleep_quality") or {}
+    if quality.get("level") == "poor":
+        conflicts.append(
+            _conflict(
+                "SLEEP_ARCHITECTURE_POOR",
+                "warn",
+                "睡眠时长够，但修复不足",
+                "；".join(quality.get("reasons") or []),
+                "质量课封顶最低剂量 3×4min，长距离封顶 %.0fkm；今天优先补觉，不补跑量。"
+                % guardrails.long_run_min_km,
+                today.isoformat(),
+            )
+        )
+    elif quality.get("level") == "fragmented":
+        conflicts.append(
+            _conflict(
+                "SLEEP_ARCHITECTURE_FRAGMENTED",
+                "info",
+                "睡眠碎片化",
+                "；".join(quality.get("reasons") or []),
+                "训练不受限，但今晚把入睡时间提前 30min；连续 3 晚睡眠分 <50 就自动封顶剂量。",
                 today.isoformat(),
             )
         )
@@ -1406,6 +1641,22 @@ def build_prescription(
             result["headline"] = "长距离：16–20km，HR≤%d，禁止加速" % guardrails.long_run_hr_cap
             distance = _long_run_distance(long_run[0], guardrails, recent_longest_km)
             share_note = None
+            # A fragmented week caps the long run too.  The long run is the
+            # other session that spends repair capacity; 18 km on five
+            # fragmented nights is a debt, not a stimulus.  Cap at the P1 floor
+            # so the aerobic work still happens without the extra load.
+            architecture = recovery.get("sleep_quality") or {}
+            sleep_cap_note = None
+            if architecture.get("dose_ceiling") == "reduced" and distance > guardrails.long_run_min_km:
+                sleep_cap_note = (
+                    "睡眠%s（%s）：长距离封顶 %.1fkm，不再加量；先把睡眠补回来。"
+                    % (
+                        architecture.get("label") or "修复不足",
+                        "；".join((architecture.get("reasons") or [])[:2]) or "-",
+                        guardrails.long_run_min_km,
+                    )
+                )
+                distance = guardrails.long_run_min_km
             if recent_weekly_km and recent_weekly_km > 0:
                 share_cap = round(recent_weekly_km * guardrails.long_run_share_max, 1)
                 if distance > share_cap:
@@ -1439,7 +1690,8 @@ def build_prescription(
                     "末 3km 不快于前 3km；不做加速跑",
                     "从 16km 起演练比赛补给：km5/10/15 各 30g 碳水，每站 150–250ml 水",
                 ]
-                + ([share_note] if share_note else []),
+                + ([share_note] if share_note else [])
+                + ([sleep_cap_note] if sleep_cap_note else []),
             }
             if long_run[0].get("p1_forced"):
                 result["reasons"].append(
@@ -1474,6 +1726,16 @@ def build_prescription(
             result["reasons"].append("Garmin 基础课目标 %s 落在灰区；按 P1 轻松区执行。" % (easy[0].get("target_label") if easy else running[0].get("target_label")))
         if any(_is_activation(w) for w in strength):
             result["reasons"].append("Garmin 的跑前激活不计入每周 2 次力量；恢复黄灯时跳过。")
+        # The single biggest sleep lever this athlete has is the start hour:
+        # corr(start_hour, sleep_h) = -0.37 over 23 nights, and >=19:00 starts
+        # average 5.44 h against 6.24 h for earlier ones.  Surfacing it on a
+        # fragmented morning is worth more than any dose tweak.
+        architecture = recovery.get("sleep_quality") or {}
+        if architecture.get("level") in ("fragmented", "poor"):
+            result["prescription"]["notes"].append(
+                "起跑不晚于 %d:00：19:00 后起跑当晚平均只睡 5.44h（早于 19:00 是 6.24h，n=23）。"
+                % guardrails.late_run_hour
+            )
         _add_strength_note(result["prescription"], full_strength, quality=False, recovery_ok=not is_recovery)
         return result
 

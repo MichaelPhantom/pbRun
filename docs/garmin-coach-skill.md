@@ -384,6 +384,79 @@ easy/strength 覆盖 Garmin 质量课与休息日、力量日绕过 Garmin 冲�
 `test_rules.py` 4 条（闸门 72h 降级、72h 外不误伤、实际质量课阻断间隔、间隔外不阻断）、
 `test_db.py` 6 条（分区解析、双闸门、绝对分钟、无分区回落、零距离、真实库跳过轻松跑）。
 
+### 8.16 绿灯是用「睡了多久」判的，不是「睡得好不好」
+
+**现象**：12/14 晨起 RHR 44、BB 90、HRV 91、睡眠 6.75h，恢复模型判**绿灯**，
+处方给 6.5km 轻松跑。但同一份数据里：6.75h 里醒了 **90 分钟**、REM 只有 **29min（7.2%）**、
+睡眠效率 82%；而且这已经是**连续第 5 晚** `sleep_score < 50`。
+
+**根因**：`recovery_status()` 只读 `wellness["sleep_hours"]`。`sleep_score`、
+`sleep_awake_seconds`、`sleep_rem_seconds` 从第一天起就在 `WELLNESS_COLUMNS` 里，
+`summarize_wellness()` 甚至已经把 `sleep_score` / `rem_min` 传出来了——**字段一路都在，
+只是判定函数从来没看**。这是本项目最贵的一类缺陷：不是算错，是**根本没进模型**，
+所以永远不会报错，也永远不会有人发现。
+
+**为什么不能直接翻灯**：RHR 44 / BB 90 / HRV 91 配碎片化睡眠，和 RHR 48 / BB 62 配
+碎片化睡眠不是同一具身体。前者自律神经恢复良好，只是修复质量差；后者是整体疲劳。
+把两者并成一个分数，会为了一个数字砍掉一次本来该跑的轻松跑——那正好违背
+「不执着于数字、适配真实生活」的原则。
+
+**修复**：分成两轴。
+
+1. `db.sleep_architecture(row)` 逐晚算效率（睡着 / (睡着+醒着)）、REM%、深睡%、觉醒分钟；
+   缺失字段一律返回 `None`。`summarize_wellness()` 再汇总睡眠分连击、睡眠分均值、
+   14 天睡眠债（目标 7h/晚）。
+2. `rules.sleep_quality()` 给第二轴：`good` / `fragmented` / `poor` / `unknown`。
+   `poor` = 连续 3 晚 <50 分，**或**单晚同时破 2 条硬轴（效率<80%、觉醒≥90min、REM<10%）。
+3. 第二轴**不改灯，只封顶剂量**：`poor` → 质量课降 3×4min（HR≤178）、长距离封顶 16km；
+   闸门 7 天内 → `GATE_SLEEP_CONFOUND`。
+
+**两个中途抓到的真缺陷**（都是自己写的第一版）：
+
+- `_pct(part, whole)` 用 `part or 0`，于是「没有 REM 数据」被算成 **0% REM**，
+  也就是把「未知」判成「最差」。测试 `test_sleep_architecture_returns_none_rather_than_guessing`
+  抓住了它。同理 efficiency 在缺 `sleep_awake_seconds` 时算成 **100%**。
+- 第一版只用「连续 3 晚」判 `poor`，于是单晚 82% 效率 + 90min 觉醒 + 7% REM 被判成
+  `fragmented`（不封顶）。一晚坏成这样不需要等三天。改成「连击 **或** 双硬轴」。
+
+**防噪**：REM 7.2% 同时低于 10%（硬）和 12%（软），第一版把两行都打印出来
+（「REM 7.2% < 10%」紧跟「REM 7.2% < 12%」）。现在每个轴只出一条原因。
+
+**为什么这件事对闸门特别重要**：G1 是**固定配速**（10.0km/h）下读心率。睡眠不足直接抬高
+心率读数 → 判「有氧效率差」→ 后面四周剂量全按错的基线排。所以闸门 7 天内睡眠修复不足
+必须单独报警，且测日仍差就顺延一天。**闸门是可顺延的测量，不是必须完成的考试。**
+
+**防线**：`test_db.py` 4 条（效率/占比计算、缺失字段返回 None、连击与睡眠债、
+好夜重置连击）、`test_rules.py` 8 条（结构而非时长、不改灯、单晚碎片化不封顶、
+未知、剂量封顶、处方降级、冲突代码、长距离封顶/健康夜不封顶、单晚双硬轴判 poor、
+同轴不重复、闸门混杂）、`test_render.py` 1 条（日报必须同时显示时长与结构）、
+`test_docs.py` 2 条（阈值与代码同步、文档写明「只封顶剂量」）。
+
+### 8.17 覆盖进了处方层，没进报表层（第三次发作）
+
+**现象**：给 12/14 出日报，标题写「轻松跑：按 HR≤133」，同一份日报往下三张表却各说各的：
+
+- 「本周计划 vs 实际」把 12/14 标成「休息 / 按计划休息」；
+- 「未来 7 天」原样列出 Garmin 的 12/15、12/17 两节阈值课和 12/19 的 18km 长距离；
+- 12/19 明明就是闸门日，表里还是 Garmin 的「长距离跑」。
+
+**根因**：`render_week_vs_actual()` 和 `_render_next_days()` 都只读 `plan`（Garmin 原始
+课表），而 `build_prescription()` 读的是 P1 覆盖层。同一个覆盖逻辑只活在处方层。
+这是 8.11（P1 周期化没进处方层）和 8.14（冲突报了、处方照开）的第三次发作——
+**每次都是「新规则加在一个地方，旧的地方还在读旧数据」**，只是这次的旧地方是报表。
+
+**修复**：两张表都接受 `guardrails`，按同一优先级渲染：闸门日 > `p1_sessions` >
+今日处方 > Garmin 原始行。今日那一行直接复用标题的措辞，所以表格不可能和标题矛盾。
+P1 覆盖日不再显示 Garmin 的距离（那是被取代那节课的距离），改为在表下注明
+「P1 覆盖日的距离在当天处方里给出，这里不提前承诺具体公里数」。
+
+**顺带修的一个语义错**：`p1_sessions` 里写 `rest` 的日子原来显示「未完成」——
+把「按计划休息」当成「没完成训练」。P1 定的是休息，休息就是执行结果。
+
+**防线**：`test_render.py` 2 条（P1 覆盖 + 今日处方 + 闸门渲染正确；已有活动时不被处方
+覆盖），外加 `test_next_days_without_guardrails_keeps_garmin_rows`（无 guardrails 时
+退回 plan-only，不能崩）。
+
 ## 9. 已知边界
 
 - **只读**：不修改 Garmin 计划，不写 Garmin 任何接口。
@@ -403,3 +476,6 @@ easy/strength 覆盖 Garmin 质量课与休息日、力量日绕过 Garmin 冲�
 | 2026-12-05 | v2：四场比赛复盘；LTHR 178–179；半马 4:55–5:00/22°C 5:05–5:10；G0 阈值 RHR 46/49、BB 70/60；G1 137/140/141；质量课 1 次/10 天、4×4/3×4；长距离 16–20km、≤45%；`LONG_RUN_DISTANCE`/`GATE_READINESS`；`gc.py race`/`equiv`；测试 54 例 |
 | 2026-12-05 | v2.1 审计：空指标 `unknown`；G1 前置（睡眠/RHR/疼痛/数据）不满足顺延；质量间隔按已完成课计算并进处方层；恢复非绿灯时完整力量改 10min 激活；同日力量提示；疼痛进 G0；比赛/Riegel 非法输入拒绝；5K 分段表与 `race.py` 契约化；P1 周期化覆盖（`p1_sessions`：long_run/quality/easy/strength/rest）；测试 74 例 |
 | 2026-12-13 | v2.2 比赛目标算术：`race_calendar`（按日期的执行目标 + 前置条件）；`assess_race_goal`/`required_10k_for_half`；`half_endurance_gap_sec=221`（10K 45:20 推 1:40:01，实际 1:43:42，缺口 3:41，折 10K 前先减）；`historical_progress_sec_per_week=3.7`；`RACE_TARGET_GAP`（>3x 判不可达）、`GATE_RACE_CLASH`（闸门与比赛 ≤14 天）；`gc.py goals`；2027-02-28 半马 1:39 判 3.8x 不可达，现实目标 1:44–1:45，G1 #3 从 02-27 提前到 02-13；测试 97 例 |
+| 2026-12-14 | v2.3 标签漂移：Garmin `THRESHOLD`→`LACTATE_THRESHOLD` 未收录，`is_quality` 静默为 False，闸门 72h 与 10 天间隔两条规则同时失效；闸门 72h 缓冲进处方层；质量间隔看实际活动（`last_quality_run`）；测试 117 例 |
+| 2026-12-14 | v2.4 睡眠结构第二轴：`db.sleep_architecture()`（效率/REM%/深睡%/觉醒分钟）、`summarize_wellness()` 汇总睡眠分连击与 14 天睡眠债、`rules.sleep_quality()`（good/fragmented/poor/unknown）；**不改灯只封顶剂量**：poor → 质量课 3×4min、长距离 16km；闸门 7 天内 `GATE_SLEEP_CONFOUND`；`SLEEP_ARCHITECTURE_POOR`/`_FRAGMENTED`；缺失字段返回 None 而不是 0%；测试 143 例（与 `tests/python` 合计 173） |
+| 2026-12-14 | 报表层跟进 P1 覆盖：`render_week_vs_actual()` 与 `_render_next_days()` 接受 `guardrails`，按「闸门日 > p1_sessions > 今日处方 > Garmin 原始行」渲染；`rest` 不再显示「未完成」；今日行复用标题措辞；简报 JSON 带 `guardrails`；测试 143 例（合计 173） |

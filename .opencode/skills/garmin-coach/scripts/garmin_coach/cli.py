@@ -288,6 +288,7 @@ def cmd_brief(args: argparse.Namespace) -> int:
         "recent_weekly_km": recent_weekly,
         "conflicts": conflicts,
         "prescription": prescription,
+        "guardrails": guardrails,
         "plan_age_hours": _plan_age_hours(plan),
     }
 

@@ -129,7 +129,12 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 | `easy_hr_cap` / `recovery_hr_cap` | `133` / `128` | 轻松/恢复心率 |
 | `rhr_green` / `rhr_red` | `46` / `49` | 晨起 RHR 绿/红线 |
 | `bb_green` / `bb_red` | `70` / `60` | Body Battery 绿/红线 |
-| `sleep_green_hours` / `sleep_red_hours` | `6.5` / `5.5` | 昨晚睡眠绿/红线 |
+| `sleep_green_hours` / `sleep_red_hours` | `6.5` / `5.5` | 昨晚睡眠绿/红线（时长轴） |
+| `sleep_score_green` / `sleep_score_poor_streak_days` | `60` / `3` | 睡眠分绿线 / 连续几晚 <50 判修复不足 |
+| `sleep_efficiency_green` / `sleep_efficiency_poor` | `85.0` / `80.0` | 睡眠效率绿线 / 硬线（%） |
+| `sleep_awake_amber_min` | `90` | 单晚觉醒分钟黄线 |
+| `sleep_rem_green_pct` / `sleep_rem_poor_pct` | `12.0` / `10.0` | REM 占比绿线 / 硬线（%） |
+| `sleep_poor_axes` | `2` | 单晚同时破几条硬轴判修复不足 |
 | `long_run_hr_cap` | `146` | 长距离心率 |
 | `threshold_hr_target` / `threshold_hr_cap` | `178` / `182` | 阈值目标 / 封顶 |
 | `quality_spacing_days` | `10` | 两次质量课最小间隔 |
@@ -215,20 +220,20 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```bash
 cd /home/ubuntu/project/pbRun
-python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 119 passed
+python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 143 passed
 ```
 
-同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 147 例）。
+同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 173 例）。
 
 覆盖：
 
 | 文件 | 内容 |
 |---|---|
 | `test_model.py` | 配速换算、计划元数据、休息日、基础课、冲刺课、力量课、周统计、**标签漂移**（`LACTATE_THRESHOLD` 必须判为质量课；fixtures 里任何未收录的 effect/phrase 都算失败） |
-| `test_rules.py` | 目标不匹配、灰区、长距离距离/配速与黄灯剂量、闸门冲突、GATE_READINESS、恢复三灯与空指标、疼痛、G1 前置顺延、质量剂量与已完成课间隔、P1 周期化覆盖、力量激活、同日力量提示、`RACE_TARGET_GAP`、`GATE_RACE_CLASH`、**闸门 72h 处方降级**、**实际质量课间隔** |
+| `test_rules.py` | 目标不匹配、灰区、长距离距离/配速与黄灯剂量、闸门冲突、GATE_READINESS、恢复三灯与空指标、疼痛、G1 前置顺延、质量剂量与已完成课间隔、P1 周期化覆盖、力量激活、同日力量提示、`RACE_TARGET_GAP`、`GATE_RACE_CLASH`、闸门 72h 处方降级、实际质量课间隔、**睡眠结构第二轴**（不改灯只封顶剂量、连续 3 晚/单晚双硬轴判修复不足、同一轴不重复、`GATE_SLEEP_CONFOUND`、长距离封顶） |
 | `test_render.py` | 计划/单日/周/日报渲染、缺失日期、计划 vs 实际 |
 | `test_race.py` | 半马/10K/5K 热调整、Riegel、配速分段、目标可行性、耐力缺口、非法输入拒绝 |
-| `test_db.py` | 时间窗、负荷/ACWR、PB、最长跑、健康汇总与疼痛透传、无库降级、**实际质量课识别**（Z4+Z5 占比与绝对分钟双闸门、无分区时回落 load/km） |
+| `test_db.py` | 时间窗、负荷/ACWR、PB、最长跑、健康汇总与疼痛透传、无库降级、实际质量课识别（Z4+Z5 占比与绝对分钟双闸门、无分区时回落 load/km）、**睡眠结构**（效率/REM%/深睡%/觉醒分钟、缺失字段返回 None 而不是 0、睡眠分连击与 14 天睡眠债） |
 | `test_docs.py` | 文档一致性契约：护栏数字与 21 个冲突代码必须出现在 SKILL.md |
 
 测试不依赖真实 Garmin 会话，也不依赖生产库；fixtures 在 `tests/fixtures/`。

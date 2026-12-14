@@ -25,6 +25,9 @@ CONFLICT_CODES = [
     "GATE_EVE",
     "GATE_READINESS",
     "GATE_RACE_CLASH",
+    "GATE_SLEEP_CONFOUND",
+    "SLEEP_ARCHITECTURE_POOR",
+    "SLEEP_ARCHITECTURE_FRAGMENTED",
     "RACE_TARGET_GAP",
     "RECOVERY_RED",
     "RECOVERY_AMBER",
@@ -172,3 +175,21 @@ def test_conditional_goal_has_an_execution_card_section():
     assert "1:44–1:45（默认）" in plan_doc
     assert "4:44 / 4:42 / 4:40" in plan_doc
     assert "4:58 / 4:56 / 4:54" in plan_doc
+
+def test_sleep_architecture_thresholds_are_documented():
+    """v2.4 second axis: the numbers in the doc must be the numbers in code."""
+    guardrails = Guardrails()
+    assert str(guardrails.sleep_score_green) in GUARDRAILS_DOC
+    assert "%.0f%%" % guardrails.sleep_efficiency_green in GUARDRAILS_DOC
+    assert "%.0f%%" % guardrails.sleep_efficiency_poor in GUARDRAILS_DOC
+    assert "%dmin" % guardrails.sleep_awake_amber_min in GUARDRAILS_DOC
+    assert "%.0f%%" % guardrails.sleep_rem_green_pct in GUARDRAILS_DOC
+    assert "%.0f%%" % guardrails.sleep_rem_poor_pct in GUARDRAILS_DOC
+    assert str(guardrails.sleep_score_poor_streak_days) in GUARDRAILS_DOC
+    assert "睡眠结构" in GUARDRAILS_DOC
+    assert "sleep_quality" in GUARDRAILS_DOC
+
+
+def test_sleep_quality_does_not_silently_change_the_light():
+    """The doc must say the second axis caps dose instead of flipping the light."""
+    assert "只封顶剂量" in GUARDRAILS_DOC or "不改灯" in GUARDRAILS_DOC

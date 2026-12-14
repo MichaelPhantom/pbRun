@@ -223,6 +223,7 @@ def render_brief(brief: Dict[str, Any]) -> str:
     wellness = brief.get("wellness") or {}
     load = brief.get("load") or {}
     activities = brief.get("activities") or []
+    guardrails = brief.get("guardrails")
 
     day_date = parse_date(date_str)
     lines = [
@@ -283,12 +284,53 @@ def render_brief(brief: Dict[str, Any]) -> str:
         lines.append("")
         for reason in recovery["reasons"]:
             lines.append("- " + reason)
+
+    # Sleep architecture is the second axis: duration is above, repair is here.
+    quality = recovery.get("sleep_quality") or {}
+    if quality and quality.get("level") not in (None, "unknown"):
+        q = quality.get("metrics") or {}
+        lines.append("")
+        lines.append("### 睡眠结构：%s" % (quality.get("label") or "-"))
+        lines.append("")
+        rows = []
+        if q.get("score") is not None:
+            streak = q.get("score_streak") or 0
+            rows.append(
+                ["睡眠分", "%s%s" % (q.get("score"), "（连续 %d 晚 <50）" % streak if streak >= 2 else "")]
+            )
+        if q.get("efficiency") is not None:
+            rows.append(["睡眠效率", "%.0f%%" % q["efficiency"]])
+        if q.get("awake_min") is not None:
+            rows.append(["夜间觉醒", "%d min" % q["awake_min"]])
+        if q.get("rem_pct") is not None:
+            rows.append(["REM 占比", "%.1f%%" % q["rem_pct"]])
+        if q.get("deep_pct") is not None:
+            rows.append(["深睡占比", "%.1f%%" % q["deep_pct"]])
+        if q.get("debt_hours") is not None:
+            rows.append(
+                [
+                    "睡眠债",
+                    "%.1f h / %s 天" % (q["debt_hours"], q.get("window_days") or "-"),
+                ]
+            )
+        if rows:
+            lines.append(_md_table(["指标", "数值"], rows))
+        if quality.get("reasons"):
+            lines.append("")
+            for reason in quality["reasons"]:
+                lines.append("- " + reason)
+        if quality.get("dose_ceiling") == "reduced":
+            lines.append("")
+            lines.append(
+                "- **剂量封顶**：睡眠修复不足，质量课最高 3×4min、长距离最高 %.0fkm；先补觉再谈强度。"
+                % float(q.get("long_run_cap_km") or 16.0)
+            )
     lines.append("")
 
     # Plan vs actual
     lines.append("## 本周计划 vs 实际")
     lines.append("")
-    lines.append(render_week_vs_actual(plan, week, activities))
+    lines.append(render_week_vs_actual(plan, week, activities, guardrails, date_str, prescription))
     lines.append("")
 
     # Conflicts
@@ -340,7 +382,7 @@ def render_brief(brief: Dict[str, Any]) -> str:
     # Next 7 days
     lines.append("## 未来 7 天（仅 Garmin 已物化部分）")
     lines.append("")
-    lines.append(_render_next_days(plan, date_str, days=7))
+    lines.append(_render_next_days(plan, date_str, days=7, guardrails=guardrails))
     lines.append("")
 
     # Data notes
@@ -572,13 +614,44 @@ def render_goals(entries: List[Dict[str, Any]], today: _dt.date) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_week_vs_actual(plan: Dict[str, Any], week: Dict[str, Any], activities: List[Dict[str, Any]]) -> str:
+P1_DAY_LABELS = {
+    "easy": "轻松跑",
+    "quality": "阈值课",
+    "long_run": "长距离",
+    "strength": "力量",
+    "rest": "休息",
+}
+
+
+def render_week_vs_actual(
+    plan: Dict[str, Any],
+    week: Dict[str, Any],
+    activities: List[Dict[str, Any]],
+    guardrails: Optional[Guardrails] = None,
+    today: Optional[str] = None,
+    prescription: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Plan vs actual, with the *executed* plan rather than only Garmin's.
+
+    A brief that says "轻松跑" at the top and "休息 / 按计划休息" for the same day
+    in this table is not a rendering nit — it is the 8.11/8.14 defect again, the
+    overlay living in the prescription layer while the report kept reading the
+    raw plan.  So the table takes the P1 overlay and today's decision:
+
+    * a ``p1_sessions`` entry rewrites the day's planned label, because P1 owns
+      that day and Garmin's row is no longer what is being executed;
+    * today's row shows the prescription decision, so the table cannot disagree
+      with the headline above it.
+    """
     if not week:
         return "没有本周计划。"
     by_date = {}  # type: Dict[str, List[Dict[str, Any]]]
     for activity in activities:
         date_str = str(activity.get("start_time_local") or "")[:10]
         by_date.setdefault(date_str, []).append(activity)
+
+    p1_sessions = getattr(guardrails, "p1_sessions", None) or {}
+    gate_date = getattr(guardrails, "gate_test_date", None)
 
     rows = []
     start = parse_date(week.get("start"))
@@ -596,13 +669,62 @@ def render_week_vs_actual(plan: Dict[str, Any], week: Dict[str, Any], activities
                 for w in day_plan.get("workouts") or []:
                     planned_names.append(w.get("name") or "")
                     planned_km += float(w.get("projected_distance_km") or 0)
+
+        # P1 overlay: the day type P1 pinned, then today's live decision.
+        p1_kind = p1_sessions.get(date_str)
+        if gate_date and date_str == gate_date:
+            p1_kind = "gate"
+        if p1_kind:
+            planned_names = [
+                "G1 闸门" if p1_kind == "gate" else "%s（P1）" % P1_DAY_LABELS.get(p1_kind, p1_kind)
+            ]
+            # Garmin's kilometres belong to Garmin's session, which is no longer
+            # what is being executed.  Only the gate has a known distance.
+            planned_km = 5.0 if p1_kind == "gate" else 0.0
+
+        is_today = bool(today and date_str == today)
+        today_decision = (prescription or {}).get("decision") if is_today else None
+        # Once something was actually run today, the prescription is history —
+        # overriding the row with it would hide what the athlete really did.
+        if is_today and today_decision and not actual:
+            # Reuse the headline's own wording so the table cannot disagree with
+            # the conclusion printed above it; the decision code is only the
+            # fallback when a prescription has no headline.
+            headline = str((prescription or {}).get("headline") or "").strip()
+            label = headline.split("：")[0].split(":")[0].strip() if headline else ""
+            if not label:
+                label = {
+                    "easy_run": "轻松跑",
+                    "quality": "质量课",
+                    "quality_reduced": "质量课（最低剂量）",
+                    "long_run": "长距离",
+                    "rest": "休息",
+                    "gate_test": "G1 闸门",
+                    "postpone_gate": "闸门顺延",
+                    "downgrade": "降级轻松跑",
+                    "completed": "已完成",
+                    "strength": "力量",
+                    "activation": "激活",
+                }.get(today_decision, today_decision)
+            planned_names = ["%s（今日处方）" % label]
+            planned_km = float(((prescription or {}).get("prescription") or {}).get("distance_km") or 0)
+            if today_decision == "gate_test":
+                planned_km = 5.0  # 30 min at 10.0 km/h
+
         actual_names = [a.get("name") or a.get("activity_type") or "" for a in actual]
         actual_km = sum(float(a.get("distance") or 0) for a in actual)
         actual_hr = [a.get("average_heart_rate") for a in actual if a.get("average_heart_rate")]
         if planned_names and actual_names:
             status = "完成"
         elif planned_names and not actual_names:
-            status = "未完成" if planned_names != ["休息"] else "按计划休息"
+            if is_today and today_decision:
+                status = "今日待执行"
+            elif p1_kind == "rest":
+                # P1 owns the day, so a rest day is a scheduled outcome, not a
+                # missed session.
+                status = "按计划休息"
+            else:
+                status = "未完成" if planned_names != ["休息"] else "按计划休息"
         elif actual_names and not planned_names:
             status = "额外训练"
         else:
@@ -619,28 +741,70 @@ def render_week_vs_actual(plan: Dict[str, Any], week: Dict[str, Any], activities
                 status,
             ]
         )
-    return _md_table(["日期", "星期", "计划", "计划km", "实际", "实际km", "均HR", "状态"], rows)
+    table = _md_table(["日期", "星期", "计划", "计划km", "实际", "实际km", "均HR", "状态"], rows)
+    if p1_sessions or gate_date:
+        table += (
+            "\n\nP1 覆盖日的距离在当天处方里给出，这里不提前承诺具体公里数；"
+            "闸门日按 30min × 10.0km/h 记 5.0km。"
+        )
+    return table
 
 
-def _render_next_days(plan: Dict[str, Any], date_str: str, days: int = 7, start_offset: int = 1) -> str:
+def _render_next_days(
+    plan: Dict[str, Any],
+    date_str: str,
+    days: int = 7,
+    start_offset: int = 1,
+    guardrails: Optional[Guardrails] = None,
+) -> str:
+    """The next days as they will be *executed*, not as Garmin wrote them.
+
+    Same defect as render_week_vs_actual: printing Garmin's raw rows next to a
+    P1 prescription invites the athlete to run the wrong session.  A P1-pinned
+    day or the gate replaces the row, and the Garmin target is only shown for
+    days P1 does not own.
+    """
     start = parse_date(date_str)
     if not start:
         return "-"
     start = start + _dt.timedelta(days=start_offset)
+    p1_sessions = getattr(guardrails, "p1_sessions", None) or {}
+    gate_date = getattr(guardrails, "gate_test_date", None)
+    easy_target = "HR≤%d" % guardrails.easy_hr_cap if guardrails else "HR≤133"
+    long_target = "HR≤%d" % guardrails.long_run_hr_cap if guardrails else "HR≤146"
     rows = []
     for offset in range(days):
         day = start + _dt.timedelta(days=offset)
-        day_data = find_day(plan, day.isoformat())
+        key = day.isoformat()
+        p1_kind = p1_sessions.get(key)
+        if gate_date and key == gate_date:
+            p1_kind = "gate"
+        if p1_kind:
+            label = "G1 闸门" if p1_kind == "gate" else "%s（P1）" % P1_DAY_LABELS.get(p1_kind, p1_kind)
+            if p1_kind == "gate":
+                rows.append([key, weekday_cn(day), label, "10.0km/h ≤137", "30:00"])
+            elif p1_kind == "rest":
+                rows.append([key, weekday_cn(day), label, "-", "-"])
+            elif p1_kind == "long_run":
+                rows.append([key, weekday_cn(day), label, long_target, "16–20km"])
+            elif p1_kind == "quality":
+                rows.append([key, weekday_cn(day), label, "HR176–178", "4×4min"])
+            elif p1_kind == "strength":
+                rows.append([key, weekday_cn(day), label, "-", "30–40min"])
+            else:
+                rows.append([key, weekday_cn(day), label, easy_target, "5–6.5km"])
+            continue
+        day_data = find_day(plan, key)
         if not day_data:
-            rows.append([day.isoformat(), weekday_cn(day), "未物化", "-", "-"])
+            rows.append([key, weekday_cn(day), "未物化", "-", "-"])
             continue
         if day_data.get("rest_day"):
-            rows.append([day.isoformat(), weekday_cn(day), "休息", "-", "-"])
+            rows.append([key, weekday_cn(day), "休息", "-", "-"])
             continue
         for w in day_data.get("workouts") or []:
             rows.append(
                 [
-                    day.isoformat(),
+                    key,
                     weekday_cn(day),
                     w.get("name"),
                     w.get("target_label") or "-",

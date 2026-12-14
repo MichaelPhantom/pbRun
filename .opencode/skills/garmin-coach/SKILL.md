@@ -281,6 +281,9 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 | `GATE_CONFLICT` | critical | 闸门前后 72h 有质量课 / 48h 有完整力量 | 闸门优先，强度课移位 |
 | `GATE_EVE` | warn | 闸门前一天排了跑步课 | 改为完全休息，闸门优先 |
 | `GATE_READINESS` | warn | 闸门临近但恢复未到绿灯 | 可顺延；不为赶日期牺牲前置条件 |
+| `GATE_SLEEP_CONFOUND` | warn | 闸门 7 天内且睡眠修复不足 | 固定配速下睡眠不足会抬高读数；测日仍 <50 分就顺延一天 |
+| `SLEEP_ARCHITECTURE_POOR` | warn | 时长够但睡眠结构坏（连续 3 晚 <50 分，或单晚破 2 条硬轴） | 质量课封顶 3×4min、长距离封顶 16km；先补觉 |
+| `SLEEP_ARCHITECTURE_FRAGMENTED` | info | 单晚睡眠碎片化，未成模式 | 训练不受限；今晚提前 30min 入睡 |
 | `RECOVERY_RED` / `RECOVERY_AMBER` | critical / warn | 恢复不足 | 休息 / 4km 恢复跑 |
 | `QUALITY_DENSITY` | warn | 两次质量课间隔 <10 天 | 只留 1 次 |
 | `GREY_ZONE_VOLUME` | warn | 灰区基础课太多 | 全部压到 HR≤133 |
@@ -351,7 +354,7 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 ## 版本
 
 - 归一化 schema：`schema_version=1`（只增不改）。
-- 规则版本：**v2.1（2026-12-05 审计）**。LTHR 178–179；半马凉天 4:55–5:00、
+- 规则版本：**v2.4（2026-12-14 睡眠结构）**。LTHR 178–179；半马凉天 4:55–5:00、
   22°C 5:05–5:10；G1 137/140/141；质量课 4×4/3×4/12min，1 次/10 天；
   长距离 16–20km、≤45% 周量。
 - v2.1 审计：空指标不再判绿灯；G1 前置（睡眠/RHR/疼痛/数据完整性）不满足时顺延；
@@ -363,5 +366,14 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 - v2.3 标签漂移与处方缺口：Garmin 把 `THRESHOLD` 改名 `LACTATE_THRESHOLD`，旧代码判成
   非质量课，闸门 72h 与 10 天间隔同时失效；闸门 72h 缓冲现在进处方层（不只是报警）；
   质量间隔同时看计划与实际活动（`db.last_quality_run`，Z4+Z5 ≥10% 或 ≥8min）。
+- v2.4 睡眠结构（第二恢复轴）：`sleep_score` / `sleep_awake_seconds` / `sleep_rem_seconds`
+  一直在库里，但 `recovery_status()` 只看 `sleeping_seconds`，所以「6.75h 里醒 90min、
+  REM 7.2%、连续 5 晚睡眠分<50」被判成绿灯。现在 `db.sleep_architecture()` 逐晚算效率 /
+  REM% / 深睡% / 觉醒分钟，`summarize_wellness()` 汇总睡眠分连击、14 天睡眠债；
+  `rules.sleep_quality()` 给第二轴（良好/碎片化/修复不足/未知）。**它不改灯，只封顶剂量**：
+  修复不足 → 质量课封顶 3×4min（HR≤178）、长距离封顶 16km；闸门 7 天内且修复不足 →
+  `GATE_SLEEP_CONFOUND`（固定配速下睡眠不足直接抬高读数）。缺失字段一律 `None`，
+  绝不把「没有 REM 数据」算成 0% REM。
 - 最近验证：2026-12-14，计划 1131268，Garmin CN，CDP 9994；12/14–12/20 已物化。
-- 测试：`python3 -m pytest .opencode/skills/garmin-coach/tests -q`（119 passed）。
+- 测试：`python3 -m pytest .opencode/skills/garmin-coach/tests -q`（143 passed）；
+  与 `tests/python` 合跑 173 passed。
