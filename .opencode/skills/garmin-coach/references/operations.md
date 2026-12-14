@@ -215,7 +215,7 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```bash
 cd /home/ubuntu/project/pbRun
-python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 117 passed
+python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 119 passed
 ```
 
 同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 147 例）。

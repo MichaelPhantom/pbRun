@@ -10,7 +10,7 @@ Four races anchor the rules (2025-11 -> 2026-12):
 The lesson is not "run harder": the PB half never touched 180, while the
 slower half spent 49% of its time at or above LTHR.  v2 therefore encodes:
 
-  * a 4:55-5:00/km cool-weather half band, 5:01-5:06/km at 22 C;
+  * a 4:55-5:00/km cool-weather half band, 5:05-5:10/km at 22 C;
   * a first-kilometre cap and a negative-split segment plan;
   * half HR: first half <=176, whole race <=174, absolute max 182;
   * heat adjustment of +0.8 / +0.6 / +0.5 s/km per degree C for half / 10k /
@@ -29,6 +29,12 @@ from typing import Any, Dict, List, Optional, Tuple
 from .rules import Guardrails
 
 HALF_KM = 21.0975
+
+# 22 C - 15 C baseline at 0.8 s/km/degree = 5.6 s/km.  Above this the warm
+# anchor (5:05-5:10) is the starting band; it is a hard floor, not a value
+# derived by extrapolating the cool band (that extrapolation produced 5:01,
+# which is the pace that blew up on 11/01).
+_WARM_DELTA = 5.6
 TEN_K_KM = 10.0
 FIVE_K_KM = 5.0
 
@@ -203,15 +209,22 @@ def half_pace_range(
     guardrails: Guardrails,
     pb_half_sec: Optional[float] = None,
 ) -> Tuple[int, int]:
-    """Cool (15 C) 4:55-5:00, 22 C 5:01-5:06, +0.8 s/km per degree C.
+    """Cool (<=15 C) 4:55-5:00, warm (>=22 C) 5:05-5:10, +0.8 s/km per degree C.
+
+    Two anchors, and the warm one is a **hard floor**, not a derived value.
 
     The 03/15 PB was 4:55/km at 12 C.  The 11/01 race ran 4:56/km for the
-    first 13 km at 22 C and then faded to 5:28/km; the warm band is therefore
-    5:01-5:06, not 4:55-5:00.
+    first 13 km at 22 C and then faded to 5:28/km.  A linear +0.8 s/km/degree
+    extrapolation of the cool band lands on 5:01-5:06 at 22 C, but that is
+    exactly the pace that blew up on 11/01 -- the athlete has never held
+    5:01 at 22 C for a full half.  The starting band at >=22 C is therefore
+    pinned to 5:05-5:10 and never interpolated upward into it.
 
     `pb_half_sec` lets a fresher half-marathon result move the band.  Without
     it the band is frozen at the 03/15 PB forever, so a goal like 1:39 can
-    never become feasible no matter what the checkpoint says.
+    never become feasible no matter what the checkpoint says.  The measured
+    band is still floored by the warm anchor: a fast PB must not silently
+    reintroduce 5:00 at 22 C.
     """
     delta = heat_delta(
         temp_c,
@@ -219,16 +232,44 @@ def half_pace_range(
         guardrails.heat_base_temp_c,
         guardrails.heat_cap_sec,
     )
+    # Interpolate the two anchors over the 15->22 C transition instead of
+    # extrapolating from the cool band alone.  At 22 C this lands exactly on
+    # the warm anchor; below 15 C it is the cool anchor; in between it is a
+    # straight line, which is what the +0.8 s/km/degree model already implies.
+    cool_fast = float(guardrails.half_pace_cool_fast_sec)
+    cool_slow = float(guardrails.half_pace_cool_slow_sec)
+    warm_fast = float(guardrails.half_pace_warm_fast_sec)
+    warm_slow = float(guardrails.half_pace_warm_slow_sec)
+    if delta >= _WARM_DELTA:
+        fast, slow = warm_fast, warm_slow
+        # Above 22 C keep adding heat on top of the warm anchor.  The overall
+        # band is still capped at +20 s/km over the cool anchor, so extreme
+        # heat cannot drift past the documented ceiling.
+        extra = delta - _WARM_DELTA
+        cap = float(guardrails.heat_cap_sec)
+        return (
+            int(round(min(fast + extra, cool_fast + cap))),
+            int(round(min(slow + extra, cool_slow + cap))),
+        )
+
     if pb_half_sec:
         # Measured ability: PB pace +- 2 s/km.  The 03/15 PB was 4:55.3/km
         # and the band was 4:55-5:00, i.e. [-1, +4] seconds around it.
         pace = float(pb_half_sec) / HALF_KM
-        return _heated(pace - 1.0, pace + 4.0, delta)
-    return _heated(
-        guardrails.half_pace_cool_fast_sec,
-        guardrails.half_pace_cool_slow_sec,
-        delta,
-    )
+        fast, slow = pace - 1.0, pace + 4.0
+    else:
+        fast, slow = cool_fast, cool_slow
+
+    if delta <= 0.0:
+        return int(round(fast)), int(round(slow))
+
+    # Between 15 and 22 C: interpolate from the cool-anchored band toward the
+    # warm anchor, so the result can never exceed (be faster than) the warm
+    # floor at 22 C.
+    ratio = delta / _WARM_DELTA
+    fast = fast + (warm_fast - fast) * ratio
+    slow = slow + (warm_slow - slow) * ratio
+    return int(round(fast)), int(round(slow))
 
 
 def heat_note(temp_c: float, guardrails: Guardrails) -> str:
@@ -284,18 +325,20 @@ def half_race_plan(
         # from being rejected by rounding.
         goal_feasible = goal_pace >= fast - 2
 
-    # Cool-weather shape from the 03/15 PB, shifted by the same heat delta so
-    # the negative split survives: 5:00-5:03 / 4:55-5:00 / 4:50-4:55.
-    # When a feasible goal is given, the shape is rebuilt around the goal pace
-    # instead, so the card can never prescribe slower splits than the target.
+    # Segment shape derived from the resolved ability band, so the card can
+    # never prescribe a pace the band itself forbids.  Previously these were
+    # hard-coded cool-weather numbers (300/303, 295/300, 290/295) shifted by
+    # the heat delta, which produced 5:00 at 22 C no matter what the warm
+    # anchor said.  Shape: first 5 km slowest, middle at band pace, last
+    # 5-6 km at most 5 s/km faster than the band's fast end.
     if goal_feasible:
         segments = _goal_shape(
             goal_pace, delta, g.half_first_half_hr_cap, g.half_max_hr
         )
     else:
-        s0 = _heated(300, 303, delta)
-        s1 = _heated(295, 300, delta)
-        s2 = _heated(290, 295, delta)
+        s0 = (slow, slow + 3)
+        s1 = (fast, slow)
+        s2 = (fast - 5, fast)
         segments = [
             _segment("0–5km", s0[0], s0[1], g.half_first_half_hr_cap - 2, "不冲；人群里也不追"),
             _segment("5–15km", s1[0], s1[1], g.half_first_half_hr_cap, "稳住；不因感觉好而加速"),

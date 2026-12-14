@@ -96,7 +96,7 @@ def test_guardrails_reference_matches_code():
 def test_skill_documents_race_command_and_half_cap():
     assert "gc.py race" in SKILL
     assert "≤%d" % Guardrails().half_hr_cap in SKILL
-    assert "5:01–5:06" in SKILL
+    assert "5:05–5:10" in SKILL
     assert "gc.py equiv" in SKILL
 
 

@@ -122,7 +122,7 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 | 冲刺 7×10s 排在闸门日 | 闸门复测 | 闸门优先，冲刺移到复测后 72h 外 |
 | 跑前激活 20min | 每周 2 次完整力量 | 激活不算力量课，黄灯/红灯直接跳过 |
 | 计划目标 1:29:30 | 当前半马 PB 1:43:42 | `GOAL_MISMATCH`，目标只作训练参照 |
-| 半马 22°C 还按 4:56/km 起 | 暖天区间 5:01–5:06、全程平均 ≤174 | `gc.py race` 重排；11/01 就是这样慢 6 分钟 |
+| 半马 22°C 还按 4:56/km 起 | 暖天区间 5:05–5:10、全程平均 ≤174 | `gc.py race` 重排；11/01 就是这样慢 6 分钟 |
 
 **P1 周期化覆盖**：`guardrails.p1_sessions` 可把某日钉为 `long_run` / `quality` /
 `easy` / `strength` / `rest`，用于 Garmin 只物化两周、或 Garmin 在 P1 长跑日只排基础课、
@@ -192,7 +192,7 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 | km6–15 | 4:55–5:00 | 176 | 稳住；不因感觉好而加速 |
 | km16–21 | 4:50–4:55 | 178 | 有余力才加；最高 182 |
 
-- 凉天锚定 **4:55–5:00/km**；22°C 按 **5:01–5:06/km**（+0.8s/km/°C，基准 15°C，上限 +20s/km）。
+- 凉天锚定 **4:55–5:00/km**；22°C 按 **5:05–5:10/km**（+0.8s/km/°C，基准 15°C，上限 +20s/km）。
 - 前半程平均 ≤176；**全程平均 ≤174**；任何时刻最高 ≤182；HR 先到上限就按 HR 跑。
 - 11/01 反例：前 13km 4:56/km、平均 177（99% LTHR），最后 8.29km 掉到 5:28/km。
 
@@ -318,7 +318,7 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 - 不要用腕式光学判定闸门或轻松区。
 - 不要用 lap 聚合值、心率爬升段或功率相关性做标定。
 - 不要用 Garmin 自动 `threshold_heart_rate` 当实测阈值；处方用 178 目标、182 封顶。
-- 不要从 10km 成绩直接外推半马配速；半马按 4:55–5:00（凉天）/ 5:01–5:06（22°C）起算。
+- 不要从 10km 成绩直接外推半马配速；半马按 4:55–5:00（凉天）/ 5:05–5:10（22°C）起算。
 - 不要把半马前 15km 跑到 180+；PB 那场全程平均 172，11/01 的 49% ≥LTHR 就是反例。
 - 不要在 22°C 按 4:56/km 起跑；那是 12°C 的 PB 配速，不是热天配速。
 - 不要把“20min 连续”当黄灯减量；v2 减量是 3×4min @176–178、封顶 178。
@@ -352,7 +352,7 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 
 - 归一化 schema：`schema_version=1`（只增不改）。
 - 规则版本：**v2.1（2026-12-05 审计）**。LTHR 178–179；半马凉天 4:55–5:00、
-  22°C 5:01–5:06；G1 137/140/141；质量课 4×4/3×4/12min，1 次/10 天；
+  22°C 5:05–5:10；G1 137/140/141；质量课 4×4/3×4/12min，1 次/10 天；
   长距离 16–20km、≤45% 周量。
 - v2.1 审计：空指标不再判绿灯；G1 前置（睡眠/RHR/疼痛/数据完整性）不满足时顺延；
   质量间隔按已完成课计算；恢复非绿灯时完整力量改 10min 激活；同日力量写进跑步处方；
@@ -364,4 +364,4 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
   非质量课，闸门 72h 与 10 天间隔同时失效；闸门 72h 缓冲现在进处方层（不只是报警）；
   质量间隔同时看计划与实际活动（`db.last_quality_run`，Z4+Z5 ≥10% 或 ≥8min）。
 - 最近验证：2026-12-14，计划 1131268，Garmin CN，CDP 9994；12/14–12/20 已物化。
-- 测试：`python3 -m pytest .opencode/skills/garmin-coach/tests -q`（117 passed）。
+- 测试：`python3 -m pytest .opencode/skills/garmin-coach/tests -q`（119 passed）。

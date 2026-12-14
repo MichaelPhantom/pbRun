@@ -83,8 +83,8 @@ class Guardrails:
 
     half_pace_cool_fast_sec: int = 295     # 4:55 at <=15 C
     half_pace_cool_slow_sec: int = 300     # 5:00
-    half_pace_warm_fast_sec: int = 301     # 5:01 at >=22 C
-    half_pace_warm_slow_sec: int = 306     # 5:06
+    half_pace_warm_fast_sec: int = 305     # 5:05 at >=22 C (hard starting floor)
+    half_pace_warm_slow_sec: int = 310     # 5:10
     half_first_km_cap_sec: int = 303       # 5:03, cool-weather reference
 
     ten_k_pace_cool_fast_sec: int = 275    # 4:35

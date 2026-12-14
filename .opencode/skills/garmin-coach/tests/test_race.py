@@ -20,14 +20,44 @@ G = Guardrails()
 def test_half_pace_cool_warm_and_heat_cap():
     assert half_pace_range(12.0, G) == (295, 300)   # 4:55–5:00
     assert half_pace_range(15.0, G) == (295, 300)
-    assert half_pace_range(18.5, G) == (298, 303)
-    assert half_pace_range(22.0, G) == (301, 306)   # 5:01–5:06
-    assert half_pace_range(28.0, G) == (305, 310)
-    assert half_pace_range(40.0, G) == (315, 320)   # +20 s/km cap
+    # 15->22 C interpolates between the two anchors, never extrapolates.
+    assert half_pace_range(18.5, G) == (300, 305)
+    assert half_pace_range(22.0, G) == (305, 310)   # 5:05–5:10 hard floor
+    assert half_pace_range(28.0, G) == (310, 315)
+    # +20 s/km cap is measured against the cool anchor (295/300), so extreme
+    # heat cannot drift past 5:15-5:20 even though the warm floor is 5:05.
+    assert half_pace_range(40.0, G) == (315, 320)
+
+
+def test_warm_floor_survives_a_fast_pb():
+    """A faster PB must not reintroduce 5:01 at 22 C.
+
+    ``gc.py race`` passes the measured half PB, so the band is computed from
+    the PB path rather than the constants.  That path used to hand back
+    5:00-5:05 at 22 C -- faster than the athlete has ever held in the heat.
+    """
+    fast_pb = 5700  # 1:35:00, well under the 03/15 PB
+    assert half_pace_range(22.0, G, pb_half_sec=fast_pb) == (305, 310)
+    # Below the warm anchor the PB still moves the band.
+    assert half_pace_range(12.0, G, pb_half_sec=fast_pb)[0] < 295
 
 
 def test_warm_anchor_matches_derived_band():
     assert half_pace_range(22.0, G) == (G.half_pace_warm_fast_sec, G.half_pace_warm_slow_sec)
+
+
+def test_warm_anchor_is_5_05_to_5_10():
+    """The warm band is a user hard constraint, not a tunable.
+
+    A linear extrapolation of the cool band (+0.8 s/km/degree) lands on
+    5:01-5:06 at 22 C.  That is the pace that blew up on 11/01, so the warm
+    anchor is pinned to 5:05-5:10 and must never be re-derived from the cool
+    band or overridden by a stale cached guardrails.json.
+    """
+    assert (G.half_pace_warm_fast_sec, G.half_pace_warm_slow_sec) == (305, 310)
+    assert half_pace_range(22.0, G) == (305, 310)
+    # A goal card built from a fast PB must not dip under the floor either.
+    assert half_pace_range(22.0, G, pb_half_sec=5700) == (305, 310)
 
 
 def test_ten_k_and_five_k_heat_adjustment():
@@ -58,16 +88,16 @@ def test_format_time_and_riegel():
 
 def test_half_plan_22c_matches_v2_decision():
     plan = half_race_plan(22.0, None, G)
-    assert plan["pace_label"] == "5:01–5:06/km"
-    assert plan["first_km_cap_label"] == "5:09"
+    assert plan["pace_label"] == "5:05–5:10/km"
+    assert plan["first_km_cap_label"] == "5:13"
     assert plan["first_half_hr_cap"] == 176
     assert plan["hr_cap"] == 174
     assert plan["max_hr"] == 182
     assert plan["heat_delta_sec"] == pytest.approx(5.6)
     assert [s["pace_label"] for s in plan["segments"]] == [
-        "5:06–5:09/km",
-        "5:01–5:06/km",
-        "4:56–5:01/km",
+        "5:10–5:13/km",
+        "5:05–5:10/km",
+        "5:00–5:05/km",
     ]
     assert [s["hr_cap"] for s in plan["segments"]] == [174, 176, 178]
     assert plan["fueling"]
