@@ -14,8 +14,8 @@
  * | `/stats` | `getStats`（带 `runningTypeClause`） | 纯跑步 |
  *
  * 真实库逐月差值：2026-08 跑步 1655 vs 合并 1944（+289 / 17%）、
- * 2026-02 1649 vs 2026-01 1350（+299）、2026 全年 16773 vs 18735（+1962）、
- * 全历史 19166 vs 21291（+2125）。
+ * 2026-02 1649 vs 2026-01 1350（+299）、2026 全年 16773 vs 18780（+2007）、
+ * 全历史 19166 vs 21336（+2170）。
  *
  * ## 为什么必须查真实库
  *
@@ -147,14 +147,14 @@ describeIfDb('真实库：训练负荷的合并口径 vs 跑步口径', () => {
   });
 
   /**
-   * **2026 全年：合并 − 跑步 = 力量负荷（16773 vs 18735，差 1962）**。
+   * **2026 全年：合并 − 跑步 = 力量负荷（16773 vs 18780，差 2007）**。
    *
-   * ⚠️ 这里精确钉住数字，是因为本轮曾把**全历史**的 19166 / 21291 / +2125
+   * ⚠️ 这里精确钉住数字，是因为本轮曾把**全历史**的 19166 / 21336 / +2170
    * 误写成「2026 全年」—— 两者相差 2454 / 2617，看起来都「合理」，只有
    * 逐字核对才发现。文档、skill、MCP 描述里引用的每一个数字都必须有对应的
    * 机器断言，否则抄错一次就会扩散到三处交付面。
    */
-  test('2026 全年：合并 − 跑步 = 力量负荷（16773 / 18735 / +1962）', () => {
+  test('2026 全年：合并 − 跑步 = 力量负荷（16773 / 18780 / +2007）', () => {
     const row = db
       .prepare(
         `SELECT
@@ -167,19 +167,19 @@ describeIfDb('真实库：训练负荷的合并口径 vs 跑步口径', () => {
       )
       .get() as { runLoad: number; strengthLoad: number; allLoad: number };
     expect(Math.round(row.runLoad)).toBe(16773);
-    expect(Math.round(row.strengthLoad)).toBe(1962);
-    expect(Math.round(row.allLoad)).toBe(18735);
+    expect(Math.round(row.strengthLoad)).toBe(2007);
+    expect(Math.round(row.allLoad)).toBe(18780);
     // 差值 ≡ 力量负荷（合并口径只加 load）
-    expect(Math.round(row.allLoad - row.runLoad)).toBe(1962);
+    expect(Math.round(row.allLoad - row.runLoad)).toBe(2007);
   });
 
   /**
-   * **全历史**是另一组数（19166 / 21291 / +2125），与 2026 全年**不是**一回事。
+   * **全历史**是另一组数（19166 / 21336 / +2170），与 2026 全年**不是**一回事。
    *
    * 这条单独钉住，正是为了拦住「把全历史当年度」这类事实错误 —— 两个数
    * 都「看起来像年负荷」，抄错后文档与代码会一致地错，没有任何测试能发现。
    */
-  test('全历史：19166 / 21291 / +2125（与 2026 全年是不同数字）', () => {
+  test('全历史：19166 / 21336 / +2170（与 2026 全年是不同数字）', () => {
     const row = db
       .prepare(
         `SELECT
@@ -189,8 +189,8 @@ describeIfDb('真实库：训练负荷的合并口径 vs 跑步口径', () => {
       )
       .get() as { runLoad: number; allLoad: number };
     expect(Math.round(row.runLoad)).toBe(19166);
-    expect(Math.round(row.allLoad)).toBe(21291);
-    expect(Math.round(row.allLoad - row.runLoad)).toBe(2125);
+    expect(Math.round(row.allLoad)).toBe(21336);
+    expect(Math.round(row.allLoad - row.runLoad)).toBe(2170);
     // 两个数必须不同 —— 若哪天相等，说明某处查询条件写错了
     expect(Math.round(row.runLoad)).not.toBe(16773);
   });
@@ -369,7 +369,7 @@ describeIfDb('真实库：训练负荷的合并口径 vs 跑步口径', () => {
       .get() as { runLoad: number; strengthLoad: number; floorLoad: number };
 
     // 负荷：差值全部来自力量，爬楼贡献精确为 0
-    expect(Math.round(row.strengthLoad)).toBe(2125);
+    expect(Math.round(row.strengthLoad)).toBe(2170);
     expect(row.floorLoad).toBe(0);
     // 反过来：爬升差值全部来自爬楼，力量贡献精确为 0（见上一条）
     // —— 两句合起来证明「只写『不含力量训练』会让爬升的差值无处解释」
@@ -501,10 +501,10 @@ describeIfDb('真实库：训练负荷的合并口径 vs 跑步口径', () => {
    * 生涯/近期/周环比来自 `getStats` + `getActivities(runningOnly)`（纯跑步），
    * 负荷来自 `getCombinedTrainingLoads`（跑步 + 力量）。
    *
-   * 这条守卫钉住「两个口径确实不同」：全历史跑步负荷 19166 / 合并 21291
-   * （差 2125，全来自力量训练）。若哪天相等，那句说明就成了噪音。
+   * 这条守卫钉住「两个口径确实不同」：全历史跑步负荷 19166 / 合并 21336
+   * （差 2170，全来自力量训练）。若哪天相等，那句说明就成了噪音。
    */
-  test('跑者画像：全历史合并负荷 ≠ 跑步负荷（力量贡献 2125）', () => {
+  test('跑者画像：全历史合并负荷 ≠ 跑步负荷（力量贡献 2170）', () => {
     const row = db
       .prepare(
         `SELECT
@@ -517,8 +517,8 @@ describeIfDb('真实库：训练负荷的合并口径 vs 跑步口径', () => {
       .get() as { runLoad: number; combinedLoad: number; strengthLoad: number };
 
     expect(row.runLoad).toBe(19166);
-    expect(row.combinedLoad).toBe(21291);
-    expect(row.strengthLoad).toBe(2125);
+    expect(row.combinedLoad).toBe(21336);
+    expect(row.strengthLoad).toBe(2170);
     // 合并 ≡ 跑步 + 力量（这是 CTL/ATL/TSB 的口径）
     expect(row.combinedLoad).toBe(row.runLoad + row.strengthLoad);
   });

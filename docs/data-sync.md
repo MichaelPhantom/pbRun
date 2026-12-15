@@ -462,7 +462,7 @@ CREATE TABLE activities (
 > 镜像，parity 测试守护）与 `fit-parser.js` 共同保证。
 >
 > **课表列** (`workout_name` / `workout_steps`): `workout_steps` 是 FIT `workout_step`
-> 消息的 JSON 数组，**多步课表不会被截断**（真实库 131/318 条 > 1 步，最多 20 步）。
+> 消息的 JSON 数组，**多步课表不会被截断**（真实库 132/319 条 > 1 步，最多 20 步）。
 > 单位按 FIT SDK 定义归一后落库：`duration_sec` 是**秒**（FIT 源 `duration_value` 是毫秒，
 > `duration_type='time'`）、`distance_m` 是**米**（源是厘米）、`target_pace_sec_per_km`
 > 是**秒/公里**（源 `custom_target_value_*` 是 mm/s，`target_type='speed'`）。

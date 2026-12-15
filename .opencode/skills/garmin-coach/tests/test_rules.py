@@ -523,6 +523,123 @@ def test_actual_week_is_ignored_for_a_future_week():
     assert "WEEKLY_VOLUME" not in codes(conflicts)
 
 
+# ------------------------------------------- P1 overlay vs Garmin projection
+def test_p1_week_km_replaces_garmin_projection():
+    """Volume caps must be judged on the P1 week, not Garmin's projection.
+
+    The fixture week projects 37.12 km including a 10.94 km long run on 12/05.
+    With P1 owning those days, the week is the P1 dose instead -- and the
+    projection's cancelled long run must not survive into the sum.
+    """
+    from garmin_coach.rules import _p1_week_km
+
+    g = Guardrails(
+        gate_test_date="2026-12-05",
+        p1_sessions={
+            "2026-11-30": "easy",
+            "2026-12-01": "easy",
+            "2026-12-02": "easy",
+            "2026-12-03": "rest",
+            "2026-12-04": "rest",
+            "2026-12-06": "easy",
+        },
+    )
+    week = load_plan()["weeks"][0]
+    # 4 easy days at the 6.0 km nominal + a 30 min gate at 10.0 km/h = 29 km.
+    assert _p1_week_km(week, g) == 29.0
+
+
+def test_p1_week_km_returns_none_when_p1_owns_nothing():
+    """Without a P1 overlay the caller keeps Garmin's projection untouched."""
+    from garmin_coach.rules import _p1_week_km
+
+    week = load_plan()["weeks"][0]
+    assert _p1_week_km(week, Guardrails()) is None
+
+
+def test_gate_week_does_not_warn_about_a_long_run_it_cancelled():
+    """A cancelled long run must not generate LONG_RUN_SHARE.
+
+    Regression: Garmin still carried a 1:42 long run on the gate day, so the
+    engine warned "P1 长距离 16.9km = 48% of 35.0km" for a week whose only
+    session that day is a 30-minute treadmill gate test.
+    """
+    g = Guardrails(
+        gate_test_date="2026-12-05",
+        p1_sessions={
+            "2026-11-30": "easy",
+            "2026-12-01": "easy",
+            "2026-12-02": "easy",
+            "2026-12-03": "rest",
+            "2026-12-04": "rest",
+            "2026-12-06": "easy",
+        },
+    )
+    conflicts = detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        g,
+        current_half_pb=PB,
+        today=TODAY,
+        recent_longest_km=16.12,
+    )
+    assert "LONG_RUN_SHARE" not in codes(conflicts)
+    # And the cancelled long run must not get distance or pace advice either.
+    assert "LONG_RUN_TOO_FAST" not in codes(conflicts)
+    assert "LONG_RUN_DISTANCE" not in codes(conflicts)
+
+
+def test_p1_easy_day_is_not_counted_as_grey_zone_volume():
+    """A Garmin base session replaced by a HR-capped easy run is not grey zone.
+
+    Regression: the gate week carried three Garmin base runs at 5:19-6:00/km
+    that P1 had already overridden with HR<=133 easy running, yet
+    GREY_ZONE_VOLUME counted all three as mid-intensity work.
+    """
+    g = Guardrails(
+        gate_test_date="2026-12-05",
+        p1_sessions={
+            "2026-11-30": "easy",
+            "2026-12-01": "easy",
+            "2026-12-02": "easy",
+            "2026-12-03": "rest",
+            "2026-12-04": "rest",
+            "2026-12-06": "easy",
+        },
+    )
+    conflicts = detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        g,
+        current_half_pb=PB,
+        today=TODAY,
+        recent_longest_km=16.12,
+    )
+    assert "GREY_ZONE_VOLUME" not in codes(conflicts)
+
+
+def test_base_pace_warning_survives_the_p1_overlay():
+    """P1 still runs on an easy day, so "don't chase Garmin's pace" stays useful.
+
+    This is the deliberate asymmetry with the long-run warnings: a cancelled
+    session must not be advised on, but an overridden session that is still
+    being run must be.
+    """
+    g = Guardrails(p1_sessions={"2026-12-01": "easy", "2026-12-02": "easy"})
+    conflicts = detect_conflicts(
+        load_plan(),
+        wellness("green"),
+        g,
+        current_half_pb=PB,
+        today=TODAY,
+        recent_longest_km=16.12,
+    )
+    base_dates = {c["date"] for c in conflicts if c["code"] == "BASE_PACE_TOO_FAST"}
+    # 12/01 and 12/02 are P1-owned easy days that are still run, so the pace
+    # warning stands.  12/06 is not P1-owned at all and warns on its own.
+    assert {"2026-12-01", "2026-12-02"} <= base_dates
+
+
 # ------------------------------------------------- race calendar (P1 v2.2)
 PB_10K = {
     "duration_sec": 2780,

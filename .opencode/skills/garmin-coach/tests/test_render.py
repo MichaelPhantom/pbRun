@@ -265,6 +265,39 @@ def test_week_vs_actual_keeps_actual_activity_over_prescription():
     assert "| 2026-12-01 | 周二 | 轻松跑（P1） | - | 恢复跑 | 4.0 | 126 | 完成 |" in text
 
 
+def test_week_vs_actual_does_not_call_strength_a_completed_run():
+    """A planned run is only satisfied by running, not by any activity.
+
+    Regression: 12/14 was planned as an easy 6.5 km run, the athlete did a
+    45-minute strength circuit and no running at all, and the table said 完成 --
+    hiding a zero-running day inside a week whose volume was already over the
+    cap.
+    """
+    plan = load_plan()
+    g = Guardrails(p1_sessions={"2026-12-01": "easy"})
+    recovery = recovery_status(amber_wellness(), g)
+    prescription = build_prescription(plan, "2026-12-01", recovery, g)
+    text = render_week_vs_actual(
+        plan,
+        find_week(plan, "2026-12-01"),
+        [
+            {
+                "start_time_local": "2026-12-01T19:10:00.000",
+                "name": "力量循环 6×3",
+                "activity_type": "strength_training",
+                "distance": 0.0,
+                "average_heart_rate": 107,
+            }
+        ],
+        g,
+        today="2026-12-01",
+        prescription=prescription,
+    )
+    assert "只做了力量" in text
+    row = [line for line in text.splitlines() if line.startswith("| 2026-12-01 ")][0]
+    assert "完成" not in row
+
+
 def test_next_days_follow_p1_overlay_and_gate():
     """The 7-day table must show what will be run, not Garmin's raw rows."""
     plan = load_plan()

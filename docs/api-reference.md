@@ -355,7 +355,7 @@ GET /api/activities/{id}
   结构自证：`warmup` 恒在索引 0、`cooldown` 恒在末段（9/9 完美）。
 - `hr_zone_boundaries` / `power_zone_boundaries` / `devices` / `workout_steps` /
   `route_cells` / `route_bounds` 均为 **JSON 字符串**，需自行 `JSON.parse`。
-- `workout_steps` 是**多步**课表（真实库 131/318 条 > 1 步，最多 20 步）。
+- `workout_steps` 是**多步**课表（真实库 132/319 条 > 1 步，最多 20 步）。
   `duration_sec` 已从 FIT 原始**毫秒**换算为**秒**；`target_pace_sec_per_km`
   已从 FIT 原始 **mm/s** 换算为**秒/公里**，且 `fast` 恒为更小的数值。
   `target_low/high` 保留设备原始值，**仅用于追溯，不要直接当配速用**。

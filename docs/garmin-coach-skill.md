@@ -457,6 +457,60 @@ P1 覆盖日不再显示 Garmin 的距离（那是被取代那节课的距离）
 覆盖），外加 `test_next_days_without_guardrails_keeps_garmin_rows`（无 guardrails 时
 退回 plan-only，不能崩）。
 
+### 8.18 假警报的第三种形态：Garmin 那一行根本不会发生
+
+**现象**：12/15 的日报有三条警告同时说「这周太多了」，但那一周实际只跑 39.5km：
+
+- `WEEKLY_VOLUME`：「跑量约 47.3km」（超 46 上限）；
+- `MONTHLY_VOLUME`：「按 4.33 周/月推算约 205km」；
+- `LONG_RUN_SHARE`：「周量约 35.0km，P1 长距离 16.9km = 48%」。
+
+三条全部来自 Garmin 的投影，而 Garmin 的投影里 12/19 是一节 **18.03km 长距离**——
+那天是闸门日，只会跑 30 分钟跑步机。
+
+**根因**：`WEEKLY_VOLUME` / `MONTHLY_VOLUME` / `LONG_RUN_SHARE` 读的是
+`week.running_km`，而 `p1_sessions` 和闸门日会**取消**其中的课。冲突引擎对一节
+永远不会发生的课做算术，算出来的当然是假警报。这是 8.17 的同一根因在**冲突层**
+的第四次发作：覆盖逻辑进了处方层、进了报表层，还没进规则层。
+
+更麻烦的是「只减不加」也错：把 12/19 的 18.03km 减掉却不补闸门的 5km，周量从
+47.3 变成 35.0（真实约 39），`LONG_RUN_SHARE` 立刻翻转成另一个假警报
+（16.9/35.0 = 48%）。**减法会制造新的假警报，必须整体替换。**
+
+**修复**：
+
+1. `_p1_week_km(week, guardrails)` —— 按**日历逐日**重算周量：P1 覆盖日取名义
+   剂量（easy 6.0 / quality 8.0 / long_run 16.0 / gate 5.0 / rest 0），其余日取
+   Garmin 投影。没有任何 P1 覆盖日时返回 `None`，调用方保留 Garmin 原值。
+   逐日走日历而不是走 `workouts` 列表，因为 P1 钉住的那天 Garmin 可能**根本没排课**
+   （12/14 就是空的），那些公里数仍然属于这一周。
+2. `_p1_replaces(workout, guardrails)` —— 判断单节课是否已被取代。
+   `GREY_ZONE_VOLUME`、`LONG_RUN_SHARE`、`LONG_RUN_DISTANCE`、`LONG_RUN_TOO_FAST`
+   都过这一层。
+3. **「P1 easy 日算被取代」是刻意的**：P1 的 easy 是 HR≤133 恢复跑，Garmin 的
+   「基础训练」是 5:19–6:00/km 灰区课。两者都叫 easy，但不是同一剂训练，所以
+   灰区计数不能读 Garmin 的目标配速。
+4. **`BASE_PACE_TOO_FAST` 刻意不过这一层**：那天仍然要跑，所以「别追 Garmin 的
+   5:19」这条提醒依然有用。**被取消的课不该给建议，被改写的课该给**——这个不对称
+   是设计。同理 `GATE_CONFLICT` 保留：它说的就是「这节别跑」。
+
+**防线**：`test_rules.py` 5 条（`_p1_week_km` 替换而非相减、无覆盖返回 `None`、
+闸门周不报三个长距离代码、P1 easy 日不计灰区、`BASE_PACE_TOO_FAST` 仍保留）+
+`test_render.py` 1 条（计划跑步 + 实际只做力量 → 「只做了力量」）。
+
+### 8.19 「完成」不是「那天有活动」
+
+**现象**：12/14 计划轻松跑 6.5km，实际做了 45 分钟力量、**跑步 0km**，
+「本周计划 vs 实际」表却标成「完成」。一个零跑量的日子藏在一条已经超量的一周里。
+
+**根因**：`render_week_vs_actual()` 的判定是 `if planned_names and actual_names:
+status = "完成"` —— 「有活动」被当成「课完成了」。而计划里写的是**跑**。
+
+**修复**：区分 `planned_run`（计划里有跑步，排除休息/力量/闸门）与 `actual_run`
+（实际活动类型是 running/track/treadmill）。计划跑 + 实际只做力量 → 「只做了力量」。
+
+**防线**：`test_render.py::test_week_vs_actual_does_not_call_strength_a_completed_run`。
+
 ## 9. 已知边界
 
 - **只读**：不修改 Garmin 计划，不写 Garmin 任何接口。
@@ -479,3 +533,4 @@ P1 覆盖日不再显示 Garmin 的距离（那是被取代那节课的距离）
 | 2026-12-14 | v2.3 标签漂移：Garmin `THRESHOLD`→`LACTATE_THRESHOLD` 未收录，`is_quality` 静默为 False，闸门 72h 与 10 天间隔两条规则同时失效；闸门 72h 缓冲进处方层；质量间隔看实际活动（`last_quality_run`）；测试 117 例 |
 | 2026-12-14 | v2.4 睡眠结构第二轴：`db.sleep_architecture()`（效率/REM%/深睡%/觉醒分钟）、`summarize_wellness()` 汇总睡眠分连击与 14 天睡眠债、`rules.sleep_quality()`（good/fragmented/poor/unknown）；**不改灯只封顶剂量**：poor → 质量课 3×4min、长距离 16km；闸门 7 天内 `GATE_SLEEP_CONFOUND`；`SLEEP_ARCHITECTURE_POOR`/`_FRAGMENTED`；缺失字段返回 None 而不是 0%；测试 143 例（与 `tests/python` 合计 173） |
 | 2026-12-14 | 报表层跟进 P1 覆盖：`render_week_vs_actual()` 与 `_render_next_days()` 接受 `guardrails`，按「闸门日 > p1_sessions > 今日处方 > Garmin 原始行」渲染；`rest` 不再显示「未完成」；今日行复用标题措辞；简报 JSON 带 `guardrails`；测试 143 例（合计 173） |
+| 2026-12-15 | v2.5 冲突层跟进 P1 覆盖（8.17 的第四次发作）：`_p1_week_km()` 按日历逐日**替换**而非相减（减法会制造新的假警报）；`_p1_replaces()` 让 `GREY_ZONE_VOLUME`/`LONG_RUN_SHARE`/`LONG_RUN_DISTANCE`/`LONG_RUN_TOO_FAST` 跳过被取消的课，`BASE_PACE_TOO_FAST` 刻意保留；`render_week_vs_actual()` 区分计划跑步与实际跑步（只做力量不再显示「完成」）；12/15 的 4 条假警报全部消除；测试 149 例（合计 179） |

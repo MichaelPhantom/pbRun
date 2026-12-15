@@ -294,7 +294,22 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 > **实际日历周（周一–周日）里程**判定，取 `max(计划周量, 实际周量)`；只对已经开始
 > 的周使用实际值，未来周仍用 Garmin 计划量。历史周回放按当天截断。
 > 不能用 Garmin 的 `running_km` 当分母——Garmin 只物化两周且常把周量估成
-> 13–27km，会把合法的 50.6km 周误报成“16.9km = 126%”。
+> 13–27km，会把合法的 50.6km 周误报成"16.9km = 126%"。
+
+> **P1 覆盖日必须替换，不是相减**：`p1_sessions` / 闸门日一旦钉住某天，那天
+> **会跑的课不是 Garmin 那一行**。`_p1_week_km()` 按日历逐日重算（easy 6.0 /
+> quality 8.0 / long_run 16.0 / gate 5.0 / rest 0），没有 P1 覆盖的周返回 `None`
+> 让调用方保留 Garmin 投影。只减不加会低估周量并翻转出另一个假警报：
+> 2026-12-15 减掉 12/19 的 18.03km 长距离却不补闸门的 5km，周量从 47.3 变成
+> 35.0（真实约 39），`LONG_RUN_SHARE` 立刻报"16.9km = 48%"。
+>
+> **被 P1 取消的课不得再给建议**：`_p1_replaces()` 判断某节 Garmin 课是否已被
+> 取代。闸门日 / 休息日 / P1 easy 日一律算被取代（P1 easy 是 HR≤133 恢复跑，
+> 不是 Garmin 的 5:19–6:00 灰区基础课）。`GREY_ZONE_VOLUME`、`LONG_RUN_SHARE`、
+> `LONG_RUN_DISTANCE`、`LONG_RUN_TOO_FAST` 都过这一层——对一节永远不会跑的课
+> 提"长距离按 5:50 执行"不是提醒，是陷阱。
+> **`BASE_PACE_TOO_FAST` 刻意不过**：P1 那天仍然要跑，所以"别追 Garmin 的
+> 5:19"这条提醒依然有用。这个不对称是设计，不是遗漏。
 | `STRENGTH_MISSING` | warn | 完整力量 <2 次/周 | 补 2 次 P1 动作 |
 | `STRENGTH_SPACING` | warn | 力量距质量课 <48h | 移到质量课后 24h 或另一天 |
 | `WELLNESS_STALE` | warn | 健康数据不是今天 | 出发前看手表复核 |
@@ -374,6 +389,14 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
   修复不足 → 质量课封顶 3×4min（HR≤178）、长距离封顶 16km；闸门 7 天内且修复不足 →
   `GATE_SLEEP_CONFOUND`（固定配速下睡眠不足直接抬高读数）。缺失字段一律 `None`，
   绝不把「没有 REM 数据」算成 0% REM。
+- v2.5 冲突层的 P1 覆盖：`_p1_week_km()` 按日历逐日把 P1 覆盖日**替换**成名义剂量
+  （不是从 Garmin 投影里相减——减掉 12/19 的 18km 长距离却不补闸门 5km，会把周量
+  算成 35km 并翻转出 `LONG_RUN_SHARE` 假警报）；`_p1_replaces()` 让
+  `GREY_ZONE_VOLUME` / `LONG_RUN_SHARE` / `LONG_RUN_DISTANCE` / `LONG_RUN_TOO_FAST`
+  跳过被取消的课。**`BASE_PACE_TOO_FAST` 刻意保留**：那天仍然要跑，「别追 Garmin 的
+  5:19」依然有用；被取消的课不该给建议，被改写的课该给。
+  `render_week_vs_actual()` 区分计划跑步与实际跑步，12/14 那种「计划跑 6.5km、
+  实际只做 45min 力量」不再显示「完成」。
 - 最近验证：2026-12-14，计划 1131268，Garmin CN，CDP 9994；12/14–12/20 已物化。
-- 测试：`python3 -m pytest .opencode/skills/garmin-coach/tests -q`（143 passed）；
-  与 `tests/python` 合跑 173 passed。
+- 测试：`python3 -m pytest .opencode/skills/garmin-coach/tests -q`（149 passed）；
+  与 `tests/python` 合跑 179 passed。

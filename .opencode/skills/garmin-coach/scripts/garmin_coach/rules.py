@@ -732,7 +732,18 @@ def detect_conflicts(
         phrase = workout.get("phrase")
         date = workout.get("calendar_date")
 
-        if phrase == "LONG_WORKOUT":
+        # A long-run warning is only meaningful if the day still contains a long
+        # run.  On 12/15 Garmin still carried a 1:42 long run on 12/19 -- the
+        # gate day -- and the engine advised "长距离按 5:50–6:45/km 执行" for a
+        # session that will never be run.  Pace advice for a cancelled session is
+        # not a warning, it is a trap.  Base-pace warnings are different: P1
+        # still runs on an easy day, so "don't chase Garmin's 5:19" stays useful.
+        long_run_cancelled = (
+            phrase == "LONG_WORKOUT"
+            and _p1_kind_for(workout, guardrails) not in (None, "long_run")
+        )
+
+        if phrase == "LONG_WORKOUT" and not long_run_cancelled:
             projected = float(workout.get("projected_distance_km") or 0)
             if projected > 0 and not (guardrails.long_run_min_km <= projected <= guardrails.long_run_max_km):
                 conflicts.append(
@@ -762,7 +773,7 @@ def detect_conflicts(
             continue
         midpoint = (fast + slow) / 2.0
 
-        if phrase == "LONG_WORKOUT" and fast < guardrails.long_run_pace_floor_sec:
+        if phrase == "LONG_WORKOUT" and not long_run_cancelled and fast < guardrails.long_run_pace_floor_sec:
             conflicts.append(
                 _conflict(
                     "LONG_RUN_TOO_FAST",
@@ -859,10 +870,15 @@ def detect_conflicts(
         actual_km = 0.0
         if actual_weekly_km and week.get("start"):
             actual_km = float(actual_weekly_km.get(str(week.get("start"))) or 0.0)
+
+        # Garmin's projection counts sessions P1 will not run, and omits days P1
+        # added.  Replace it with the P1 week when any day is P1-owned.
+        p1_week_km = _p1_week_km(week, guardrails)
+        planned_km = p1_week_km if p1_week_km is not None else projected
         # Only a week that has already started can be judged on actuals; a
-        # future week keeps Garmin's projection.
+        # future week keeps the planned figure.
         started = bool(week_start and week_start <= today)
-        effective_km = max(projected, actual_km if started else 0.0)
+        effective_km = max(planned_km, actual_km if started else 0.0)
         if effective_km > guardrails.weekly_volume_cap_km:
             conflicts.append(
                 _conflict(
@@ -890,7 +906,25 @@ def detect_conflicts(
 
         # Long run as a share of the week.  v2 keeps the 16 km floor, but warns
         # when the rest of the week is so thin that the long run dominates.
-        if recent_longest_km and effective_km > 0:
+        # A week with no long run at all (e.g. the gate week, where the gate
+        # replaces the long run) must not be judged against a long run it will
+        # not contain -- that produced "P1 长距离 16.9km = 48%" on a week whose
+        # only session on 12/19 is a 30-minute gate test.
+        has_long_run = any(
+            w.get("is_long")
+            for w in week.get("workouts") or []
+            if w.get("sport") == "running" and not _p1_replaces(w, guardrails)
+        )
+        # P1 can add a long run Garmin did not schedule.  Only this week's
+        # pinned days count.
+        if week_start and week_end:
+            for offset in range((week_end - week_start).days + 1):
+                if (guardrails.p1_sessions or {}).get(
+                    (week_start + _dt.timedelta(days=offset)).isoformat()
+                ) == "long_run":
+                    has_long_run = True
+                    break
+        if recent_longest_km and effective_km > 0 and has_long_run:
             p1_long = _p1_long_run_km(recent_longest_km, guardrails)
             share_cap = round(effective_km * guardrails.long_run_share_max, 1)
             if p1_long > share_cap:
@@ -1882,10 +1916,130 @@ def _long_run_distance(
     )
 
 
+def _p1_week_km(
+    week: Dict[str, Any], guardrails: Guardrails
+) -> Optional[float]:
+    """The week's running volume as *P1* will actually run it.
+
+    The volume caps exist to protect the athlete from too much running, so they
+    must be judged on the week that will actually be run.  Garmin's projection
+    is not that week: on 12/15 it still listed an 18.03 km long run on 12/19,
+    which is the gate day, so the engine reported 47.3 km and a WEEKLY_VOLUME
+    breach for a week whose real plan is ~39 km.  A conflict that fires on a
+    session the prescription already cancelled is noise, and noise is what
+    teaches people to ignore the real warnings.
+
+    So a P1-owned day is *replaced*, not merely subtracted: removing Garmin's
+    18 km without adding back the 5 km gate would understate the week and flip
+    a different false alarm (LONG_RUN_SHARE at 65% of 25.9 km).
+
+    Returns ``None`` when no day in the week is P1-owned, so the caller keeps
+    Garmin's projection untouched.
+    """
+    p1_sessions = guardrails.p1_sessions or {}
+    gate_date = guardrails.gate_test_date
+    # Nominal P1 distances.  These are the midpoints of the dose bands in
+    # references/coaching-guardrails.md, used only for a weekly volume estimate;
+    # the day's exact distance still comes from the prescription.
+    nominal = {
+        "easy": 6.0,
+        "quality": 8.0,
+        "long_run": guardrails.long_run_min_km,
+        "strength": 0.0,
+        "rest": 0.0,
+        "gate": guardrails.gate_test_speed_kmh * guardrails.gate_test_duration_min / 60.0,
+    }
+    by_date = {}  # type: Dict[str, float]
+    for workout in week.get("workouts") or []:
+        if workout.get("sport") != "running":
+            continue
+        date_str = workout.get("calendar_date")
+        if not date_str:
+            continue
+        by_date[date_str] = by_date.get(date_str, 0.0) + float(
+            workout.get("projected_distance_km") or 0
+        )
+
+    # Walk the calendar, not the workout list: a day P1 owns can be a day Garmin
+    # left empty (12/14 had no Garmin workout at all), and those kilometres
+    # still count toward the week.
+    start = parse_date(week.get("start"))
+    end = parse_date(week.get("end"))
+    if not start or not end:
+        return None
+    total = 0.0
+    owned = False
+    day = start
+    while day <= end:
+        date_str = day.isoformat()
+        p1_kind = p1_sessions.get(date_str)
+        if gate_date and date_str == gate_date:
+            p1_kind = "gate"
+        if p1_kind:
+            owned = True
+            total += nominal.get(p1_kind, 0.0)
+        else:
+            total += by_date.get(date_str, 0.0)
+        day += _dt.timedelta(days=1)
+    return round(total, 1) if owned else None
+
+
+def _p1_kind_for(workout: Dict[str, Any], guardrails: Guardrails) -> Optional[str]:
+    """The P1 day type pinned to this workout's date, gate included.
+
+    Returns ``None`` when P1 has not claimed the day, so the caller knows
+    Garmin's session is the one that will be run.
+    """
+    date_str = workout.get("calendar_date")
+    if not date_str:
+        return None
+    if guardrails.gate_test_date and date_str == guardrails.gate_test_date:
+        return "gate"
+    return (guardrails.p1_sessions or {}).get(date_str)
+
+
+def _p1_replaces(workout: Dict[str, Any], guardrails: Guardrails) -> bool:
+    """True when P1 owns this day and will not run Garmin's session as written.
+
+    "Owns the day" is about *dose*, not about the session's category label.
+    Garmin's 12/15 base run is a 56-minute 5:19–6:00/km session; P1's easy
+    prescription for the same day is HR≤133 at 6:35–6:45/km.  Both are called
+    "easy", but they are not the same training, so the grey-zone counter must
+    not read Garmin's target as the one that gets run.
+
+    This is the per-workout half of :func:`_p1_week_km`.  Both exist because a
+    P1-pinned day silently invalidates a Garmin row that a rule then reads as if
+    it were going to happen: on 12/15 Garmin still carried a 18.03 km long run
+    on 12/19, which is the gate day, and LONG_RUN_SHARE duly warned that a
+    16.9 km long run was 48% of a 35 km week -- a week with no long run in it.
+    """
+    p1_kind = _p1_kind_for(workout, guardrails)
+    if not p1_kind:
+        return False
+    if p1_kind in ("rest", "gate", "strength"):
+        # The whole day is P1's: a 30-minute gate test or a rest day is not
+        # Garmin's long run / quality session under another name.
+        return True
+    if p1_kind == "easy":
+        # P1 easy is a HR-capped recovery run, never Garmin's grey-zone base
+        # pace and never a quality or long session.
+        return True
+    if p1_kind == "quality":
+        return not bool(workout.get("is_quality"))
+    if p1_kind == "long_run":
+        return not bool(workout.get("is_long"))
+    return True
+
+
 def _grey_zone_count(week: Dict[str, Any], guardrails: Guardrails) -> int:
     count = 0
     for workout in week.get("workouts") or []:
         if workout.get("sport") != "running" or workout.get("is_quality") or workout.get("is_long"):
+            continue
+        # A base session P1 has already overridden with HR-capped easy running
+        # is not grey-zone work.  Counting it made the gate week look like it
+        # carried three mid-intensity sessions when all three are easy runs.
+        if _p1_replaces(workout, guardrails):
             continue
         target = workout.get("target") or {}
         fast = target.get("fast_sec_per_km")

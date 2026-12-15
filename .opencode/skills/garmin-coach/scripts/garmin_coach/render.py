@@ -714,8 +714,24 @@ def render_week_vs_actual(
         actual_names = [a.get("name") or a.get("activity_type") or "" for a in actual]
         actual_km = sum(float(a.get("distance") or 0) for a in actual)
         actual_hr = [a.get("average_heart_rate") for a in actual if a.get("average_heart_rate")]
+
+        # "Any activity on a planned day" is not "the session was done".  12/14
+        # was planned as an easy 6.5 km run, the athlete did a 45 min strength
+        # circuit and no running at all, and the table called it 完成 — hiding
+        # a zero-running day.  A planned *run* is only satisfied by running.
+        planned_run = bool(planned_names) and any(
+            label != "休息" and "力量" not in label and "闸门" not in label
+            for label in planned_names
+        )
+        actual_run = any(
+            str(a.get("activity_type") or "").startswith(("running", "track", "treadmill"))
+            for a in actual
+        )
         if planned_names and actual_names:
-            status = "完成"
+            if planned_run and not actual_run:
+                status = "只做了力量"
+            else:
+                status = "完成"
         elif planned_names and not actual_names:
             if is_today and today_decision:
                 status = "今日待执行"
