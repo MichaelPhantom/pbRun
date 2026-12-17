@@ -4,7 +4,7 @@
  * ## 为什么单测之外还要这一层
  *
  * `list-client.test.tsx` 用构造夹具断言「给了 `total_training_effect: 0.9`，
- * 卡片上有 0.9 与『训练效果』」。它不证明**真实库那 354 行**都渲染得出来 ——
+ * 卡片上有 0.9 与『训练效果』」。它不证明**真实库那 386 行**都渲染得出来 ——
  * 若库里存在夹具没覆盖的形态（例如 `total_training_effect` 是字符串、
  * 或某类型整类缺该字段），单测全绿而生产仍空。
  *
@@ -162,12 +162,12 @@ describeIfDb('真实库：/list 卡片的训练效果（TE）端到端', () => {
   });
 
   /**
-   * 反向自证：**跑步卡片也必须有 TE**（354/354 全有值，TE 不做类型门控）。
+   * 反向自证：**跑步卡片也必须有 TE**（386/386 全有值，TE 不做类型门控）。
    *
    * 若有人照抄 `producesTrainingLoad` 给 TE 加白名单，跑步卡片的 TE 会消失 ——
    * 虽然跑步已有负荷/VDOT/配速，但那会让「三处同源」的承诺再次破裂。
    */
-  test('跑步卡片同样渲染训练效果（TE 与运动类型无关, 354/354 有值）', () => {
+  test('跑步卡片同样渲染训练效果（TE 与运动类型无关, 386/386 有值）', () => {
     const rows = (db
       .prepare("SELECT * FROM activities WHERE activity_type = 'running' ORDER BY start_time_local DESC LIMIT 5")
       .all() as Activity[]);

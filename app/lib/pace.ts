@@ -21,8 +21,8 @@
  * **248 条**与 `distance / moving_time` 偏差 <2%（另 3 条是游泳，设备按
  * 划水时段加权）。Strava / Garmin Connect 展示的配速同样是计时器口径。
  *
- * 修复后（当前真实库）：257 条有配速的活动 **257/257 等于
- * `moving_time / distance`**，只有 185 条仍等于 `duration / distance`。
+ * 修复后（当前真实库）：279 条有配速的活动 **279/279 等于
+ * `moving_time / distance`**，只有 199 条仍等于 `duration / distance`。
  * 所以这不是「两种都行」，而是我们**读错了自己存的列**。
  *
  * ## 口径

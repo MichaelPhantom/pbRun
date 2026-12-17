@@ -164,7 +164,7 @@ function startGeoSelect(): { lat: string; lng: string } {
  *
  * `all` / 空串是「所有类型」的 UI 语义，不是库里存在的类型值。若把它们当类型键
  * 传进 SQL，`activity_type = 'all'` 命中 0 行 —— 用户选「所有类型」后月份列表正常、
- * 展开的卡片却全部消失。生产库 354 条活动里没有一条叫 `all`。
+ * 展开的卡片却全部消失。生产库 386 条活动里没有一条叫 `all`。
  *
  * 归一放在 `db.ts` 这一层（而不是各 API route 各写一遍）：Web 的
  * `/api/activities`、`/api/activities/months` 与 MCP 的 `list_activities`、
@@ -308,7 +308,7 @@ export function getMonthSummaries(
     : 'SUM(distance)';
   // 时长的时间基数 = **计时器时间**（`moving_time > 0` 用它，否则回落 `duration`）。
   // 与 `pace.effectiveTimeSec` / `getStats` 的 `totalDuration` **同一口径** ——
-  // 若这里写 `SUM(duration)`，月卡时长与统计页时长会对不上（真实库 111/354 条
+  // 若这里写 `SUM(duration)`，月卡时长与统计页时长会对不上（真实库 123/386 条
   // 活动的两者不同，最多相差 7845 秒）。
   // 时长**不区分口径**（与里程不同）：所有运动的时长都是真实训练时间，
   // 不存在「游泳时长混进跑量」那类语义冲突。只在里程为 0 时使用。
@@ -444,7 +444,7 @@ function escapeLike(raw: string): string {
  * ## 匹配语义（两条，缺一不可）
  *
  * 1. `name LIKE '%q%'`（大小写不敏感，`ESCAPE '\'` 让 `%` / `_` 按字面匹配）；
- * 2. **类型中文名精确命中** —— 真实库 51 条力量课的名字是「全身循环2」
+ * 2. **类型中文名精确命中** —— 真实库 61 条力量课里只有 9 条名字含「力量」，其余是「全身循环2」
  *    「跑前激活1」「核心稳定性1」，里面没有一个字是「力量」。只查名称时，
  *    用户搜「力量」会得到 0 条，以为库里没有力量训练。
  *
@@ -474,9 +474,10 @@ function buildQueryCondition(rawQ: string | undefined): { sql: string; params: s
 /**
  * 找出中文名包含 `q` 的活动类型键（用于搜索同时匹配类型名）。
  *
- * 为什么需要：真实库 51 条力量训练的名称是「全身循环2」「跑前激活1」「核心稳定性1」，
- * 里面**没有一个字**是「力量」。用户想找力量课，最自然的输入就是「力量」—— 若搜索
- * 只查 `name LIKE`，这 51 条一条都搜不到，用户会以为库里没有力量训练。
+ * 为什么需要：真实库 61 条力量训练里只有 9 条名称含「力量」，其余是「全身循环2」
+ * 「跑前激活1」「核心稳定性1」—— 里面**没有一个字**是「力量」。用户想找力量课，
+ * 最自然的输入就是「力量」—— 若搜索只查 `name LIKE`，其余 52 条一条都搜不到，
+ * 用户会以为库里没有力量训练。
  *
  * 返回类型**键**（如 `strength_training`），由调用方拼成 SQL `IN (...)`：
  * 类型名是有限集合（`ACTIVITY_TYPE_LABELS`，14 项含预置的 `open_water`），精确匹配不会像
@@ -498,7 +499,7 @@ function matchingTypeKeys(q: string): string[] {
  *
  * 为什么需要独立查询：`/list` 的类型筛选下拉此前由「已加载月份里出现过的类型」推导
  * —— 页面默认只预取最近 1 个月，若该月恰好只有跑步，下拉就只有「跑步」一个选项，
- * 用户会以为库里只有跑步数据（实际 353 条里 120 条非跑步）。筛选器必须由**全库**
+ * 用户会以为库里只有跑步数据（实际 386 条里 117 条非跑步）。筛选器必须由**全库**
  * 清单驱动，与当前展开到哪个月无关。
  *
  * 缺 `activity_type` 列的旧库返回空数组（调用方回落到「只有跑步」的默认选项）。
@@ -579,7 +580,7 @@ export function getStats(period?: 'week' | 'month' | 'year' | 'total'): StatsRes
       SUM(distance) as totalDistance,
       -- 总时长的时间基数 = **计时器时间**（与配速/区间/TSS 同一口径）。
       -- duration 是经过时间（含暂停），拿它做「总时长」会把等人的时间算成训练。
-      -- 真实库 111/354 条活动的两者不同，最多相差 7845 秒。
+      -- 真实库 123/386 条活动的两者不同，最多相差 7845 秒。
       SUM(CASE WHEN moving_time > 0 THEN moving_time ELSE duration END) as totalDuration,
 
       -- ⚠ 均配速/均心率/均步频/均步幅**不能**用 AVG(列)：
@@ -955,15 +956,15 @@ export function getPaceZoneStats(
  * ## 口径与「为什么不能按绝对瓦数聚合」
  *
  * 区间判定用 `powerZoneOf(lap.average_power, activityFtp)` —— **每个活动用自己
- * 的 FTP**。真实库 247 条有功率的跑步活动共 **15 个不同 FTP**（336–379W），
+ * 的 FTP**。真实库 269 条有功率的跑步活动共 **15 个不同 FTP**（336–379W），
  * 若直接按瓦数分桶（如「>300W 算高强度」），同一段 320W 在不同 FTP 下分属不同
- * 区间，跨活动相加得到的「Z3 时长」没有物理含义 —— 与心率区间原始 21 套边界、
+ * 区间，跨活动相加得到的「Z3 时长」没有物理含义 —— 与心率区间原始 23 套边界、
  * 功率区间设备数组原始 18 套边界是**同一个陷阱**。
  *
  * ## 为什么以 lap 为单位而不是逐秒
  *
- * `activity_laps.average_power` 在真实库 **3033/3033** 条跑步 lap 有值
- * （247/247 活动），而 `activity_laps.time_in_power_zone` **0/3153 全为 NULL**（修复前）。
+ * `activity_laps.average_power` 在真实库 **3306/3306** 条跑步 lap 有值
+ * （269/269 活动），而 `activity_laps.time_in_power_zone` **修复前 0/3153 全为 NULL**（现 3299/3426）。
  * lap 级聚合能给出「Z3 跑了多少公里 / 多长时间」这类训练量信息，逐秒推导只能
  * 给占比（那已在活动详情页的 `powerZoneBreakdown` 里）。两者互补，不重复。
  *
@@ -1465,10 +1466,10 @@ export function getTrainingLoads(startDate: string, endDate: string): TrainingLo
  * 是纯函数且有契约测试，放 SQL 里会分散到两个查询里，无法单测穷举。
  *
  * 为什么力量训练此前零负荷：`sync.js` 的 `calculateTrainingLoad` 派生分支只对跑步
- * 三类型开放（`runnableTypes2`），于是 51 条力量课的 `training_load` 全为 NULL，
+ * 三类型开放（`runnableTypes2`），于是 61 条力量课的 `training_load` 全为 NULL，
  * ACWR/CTL/TSB 完全看不见它们。本函数与 `strength.strengthLoadOf` 一起补上这条线。
  *
- * `workingSets` 由 `workout_steps` 的 active/interval 步数派生（真实库 49/51 有课表），
+ * `workingSets` 由 `workout_steps` 的 active/interval 步数派生（真实库 59/61 有课表），
  * **排除 `repeat_until_*` 循环控制步**（它们没有时长，不是训练段；详见 `strength.ts`）。
  *
  * @throws 日期格式非法或 startDate > endDate 时抛出清晰错误
@@ -2119,8 +2120,8 @@ export function getActivityRecordSamples(activityId: number): {
   const hasAltitude = hasRecordColumn('altitude');
   const hasTemperature = hasRecordColumn('temperature');
   // 逐秒功率: 功率区间 (`powerZoneBreakdown`) 的唯一推导来源。真实库
-  // `activity_records.power` 在 247/247 条跑步活动里全有, 而设备
-  // `time_in_power_zone` 只有 39/354 —— 不读这一列就只能依赖设备数组。
+  // `activity_records.power` 在 269/269 条跑步活动里全有, 而设备
+  // `time_in_power_zone` 只有 61/386 —— 不读这一列就只能依赖设备数组。
   const hasPower = hasRecordColumn('power');
   const altitudeExpr = hasAltitude ? 'altitude' : 'NULL AS altitude';
   const temperatureExpr = hasTemperature ? 'temperature' : 'NULL AS temperature';
@@ -2270,12 +2271,12 @@ function mapPeerRow(r: PeerActivityRow): PeerActivity {
  * ## 两种口径（必须显式区分）
  *
  * pbRun 是跑步分析工具，但 Garmin 同步会把篮球/游泳/力量训练等一并写入同一张
- * `activities` 表。生产库实测 354 条活动里只有 247 条是跑步，其余 107 条的距离、
+ * `activities` 表。生产库实测 386 条活动里只有 269 条是跑步，其余 117 条的距离、
  * 配速、步频、心率区间语义完全不同：
  *
  *  - **表现分析口径（只取跑步）**：配速/心率/步频/VDOT/心率区间/配速区间/跑姿/
  *    个人纪录/训练负荷/同路线对比/训练洞察。实测若不隔离：`/stats` 平均配速
- *    从 369s/km 变成 989s/km（16:29/km）；心率区间 Z1 总时长从 698s 变成 91221s
+ *    从 369s/km 变成 989s/km（16:29/km，2026-10-27 审计实测）；心率区间 Z1 总时长从 698s 变成 91221s
  *    （"轻松跑占比 66%" vs 实际 4%）；跑姿趋势混入篮球步频 16、跳绳 8。
  *  - **活动日志口径（全类型）**：`/list` 的月度汇总与活动卡片 —— 用户明确要在
  *    列表里看到所有运动，且带 `activity_type` 筛选器。故 `getMonthSummaries` /

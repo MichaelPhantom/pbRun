@@ -117,9 +117,9 @@ function fmtNum(v?: number | null, digits = 0, unit = ''): string {
  * 与 `fmtNum` 相同, 但**值为空时返回 null**（表示「这一项不存在, 连标签都别输出」）。
  *
  * 两种缺失必须分开处理, 否则 prompt 会常年带着一行行 `--`:
- * - **该活动没记录**（真实库偶有值, 如 `max_speed` 49/354）→
+ * - **该活动没记录**（真实库偶有值, 如 `max_speed` 71/386）→
  *   输出 `--`，模型据此知道「这次没测到」；
- * - **真实库 354/354 全为空**（`training_stress_score` / `intensity_factor` /
+ * - **真实库 386/386 全为空**（`training_stress_score` / `intensity_factor` /
  *   `average_power_to_weight` / `avg_grade`）→ 整项不输出。
  *
  * 后者写成 `--` 的代价很实在：模型每轮都看到「TSS: --  IF: --  功率体重比: --」，
@@ -204,8 +204,8 @@ function formatSwimStrokesForCoach(laps: ReadonlyArray<ActivityLap>): string[] {
 /**
  * 恢复时间 → prompt 用文案。**与详情页同源** (`formatRecoveryTime`)。
  *
- * 真实库 348 条 `recovery_time`：0 分 13 条 / 1–59 分 3 条 / 1–23 小时 152 条 /
- * ≥24 小时 **180 条**（最长 5020 分钟 ≈ 3.5 天）。此前 prompt 里写「分钟」，模型
+ * 真实库 386 条 `recovery_time`：0 分 13 条 / 1–59 分 3 条 / 1–23 小时 175 条 /
+ * ≥24 小时 **195 条**（最长 5760 分钟 = 4 天）。此前 prompt 里写「分钟」，模型
  * 会说「建议恢复 5020 分钟」，而详情页说「3.5 天」—— 同一字段两个答案。
  * 单位切换是**展示层**问题，但 AI 与 UI 必须用同一份判定，故下沉到 `format.ts`。
  */
@@ -361,11 +361,11 @@ export function buildAnalysisMessages(
         ? [seg, formatPace(l.average_pace, false)]
         : [seg, formatDuration(effectiveTimeSec(l) ?? 0)];
       // 分段训练角色（第十二类缺陷）。**设备记录优先**（FIT lap `intensity`，
-      // 覆盖 3074/3153 = 97.5%）；读不出才回落到配速/心率推断。
+      // 覆盖 3347/3426 = 97.7%）；读不出才回落到配速/心率推断。
       //
       // 为什么必须进数据块：间歇课复盘的核心问题是「主课段执行得怎么样、
       // 恢复段够不够」，而模型此前只能看配速序列**自己猜**哪几段是主课 ——
-      // 与设备记录只有 73.2% 一致（747/1021 段）。给角色等于直接告诉它计划结构。
+      // 与设备记录只有约 72% 一致（1055 段里 293 段判错）。给角色等于直接告诉它计划结构。
       //
       // `active` 不输出（只表示「在计时」，不表达意图），匀速跑整场都是 active。
       const lapRole = lapRoleFromIntensity(l.intensity);
@@ -384,7 +384,7 @@ export function buildAnalysisMessages(
       //
       // 旧实现是 `!running && l.total_cycles != null` —— 于是力量/室内有氧/球类
       // 的分段也会被标成「N划」（游泳专用词），而那些值的语义根本未确认
-      // （力量 `r(cyc, 时长) = −0.118`；室内有氧同名活动 5/19/66/474）。
+      // （力量 `r(cyc, 时长) = +0.080`；室内有氧同名活动 5/19/66/474）。
       // 现在只对白名单类型（游泳/跳绳/爬楼）输出，且单位跟着语义走。
       if (cycleSem != null && l.total_cycles != null) {
         const m = l.distance;
@@ -401,8 +401,8 @@ export function buildAnalysisMessages(
           }
         }
       }
-      // 分段功率只对跑步输出: 真实库 2827/2827 条跑步 lap 有 `average_power`
-      // （非跑步 0/255）。SYSTEM_PROMPT §6 要求「功率 - 配速」交叉分析，
+      // 分段功率只对跑步输出: 真实库 3306/3306 条跑步 lap 有 `average_power`
+      // （非跑步 0/120）。SYSTEM_PROMPT §6 要求「功率 - 配速」交叉分析，
       // 而数据块此前只有活动级平均功率一个数 —— 无法判断「主课段功率是否真的
       // 高于恢复段」，而这正是间歇执行质量的核心证据。
       if (running && l.average_power != null) parts.push(`${Math.round(l.average_power)}W`);
@@ -413,7 +413,7 @@ export function buildAnalysisMessages(
 
   const date = (activity.start_time_local || activity.start_time || '').slice(0, 10) || '--';
 
-  // 类型名必须走 `activityTypeName`: 真实库 275/354 条活动的 `sub_sport_type` 是
+  // 类型名必须走 `activityTypeName`: 真实库 297/386 条活动的 `sub_sport_type` 是
   // 「通用」（227 跑步 + 42 非跑步），它 truthy 会压过 `activity_type` —— 旧实现
   // 直接 `sub_sport_type || sport_type || label` 让 77% 的活动在 prompt 里显示
   // 「类型: 通用」，而非跑步 prompt 明确要求「按运动专项解读（游泳/力量/球类）」，
@@ -425,12 +425,12 @@ export function buildAnalysisMessages(
   //
   // 功率强度三项（FTP / IF / TSS / W·kg⁻¹）全部由 `app/lib/power.ts` **推算**：
   // 真实库里 `intensity_factor` / `training_stress_score` / `average_power_to_weight`
-  // 三列 **0/354** 有值（TSS/IF 是 Garmin Connect 云端算的，不写进 FIT），但输入
-  // 全都在：NP 247/247、`power_zone_boundaries[3]`=FTP 247/247、体重 247/247。
+  // 三列 **0/386** 有值（TSS/IF 是 Garmin Connect 云端算的，不写进 FIT），但输入
+  // 全都在：NP 269/269、`power_zone_boundaries[3]`=FTP 269/269、体重 269/269。
   // 旧实现把这三项按「数据源从不产出」整项略去 —— 于是模型永远看不到强度因子，
   // 只能靠配速猜强度；而 prompt §5 明确要求「用训练负荷评估本次强度」。
   //
-  // 与 `training_load`（库内派生的无量纲负荷分，247/247）**不是同一个东西**：
+  // 与 `training_load`（库内派生的无量纲负荷分，269/269）**不是同一个东西**：
   // TL 由「时长 × 心率区间因子」派生（`calculateTrainingLoad`），TSS 是 NP/FTP
   // 派生的自行车式训练压力。两者都输出时必须让模型能区分，否则会出现
   // 「TSS 48 但 TL 65」这种看起来自相矛盾的数字。
@@ -469,7 +469,7 @@ export function buildAnalysisMessages(
 
   // 海拔: 这里只补**净高差**（max-min）与它的成因判定; 平均海拔已在下方
   // 公共行（`平均海拔`）输出 —— 同一行再写一次「均 281m」就是重复。
-  // 真实库 196/239 条活动的净高差**小于**累计爬升 —— 不是数据错误: 净高差是
+  // 真实库 218/261 条活动的净高差**小于**累计爬升 —— 不是数据错误: 净高差是
   // 「最高点-最低点」（环形路线回到起点只有几十米），累计爬升是「每次上坡都累加」
   // （折返路线远大于净高差）。两者语义不同, 文案必须分开, 否则模型会判定数据矛盾。
   const span = elevationSpan(activity);
@@ -598,7 +598,7 @@ export function buildAnalysisMessages(
     .join('\n');
 
   // 分段标题由 `lap-label.ts` 派生（与详情页表名/徽章同一份判据）。
-  // 旧实现写死 `running ? '【每公里分段】' : '【分段明细】'` —— 而真实库 247 条
+  // 旧实现写死 `running ? '【每公里分段】' : '【分段明细】'` —— 而真实库 269 条
   // 跑步活动里「每段都约 1 km」的只有 **1 条**（几乎每次跑都有不满整段的收尾段，
   // 全部 285 段 session_end 里 275 段 < 950 m），所以「每公里分段」在跑步上几乎恒为假话。
   const lapTitle = lapSectionTitle(laps, running);
@@ -606,15 +606,15 @@ export function buildAnalysisMessages(
   // 所有运动共有的指标行。规则：
   //  - 「该运动不产出该字段」→ 用 fmtNumIf，值为空则整项略去（整行全空则该行不输出）；
   //  - 「该运动应该有该字段，只是这次没测到」→ 用 fmtNum 保留 `--`，让模型知道缺失。
-  // 实测（354 条活动）: 平均功率/标准化功率/平均海拔/温度/训练负荷 在 107 条非跑步
-  // 活动中 **0/107** 有值（写入口限定跑步类型），旧实现整行输出 `--` 是纯噪音。
+  // 实测（386 条活动）: 平均功率/标准化功率/平均海拔/温度/训练负荷 在 117 条非跑步
+  // 活动中 **0/117** 有值（写入口限定跑步类型），旧实现整行输出 `--` 是纯噪音。
   const commonLines = [
     statRow([
       ['平均心率', fmtNum(activity.average_heart_rate, 0, 'bpm')],
       ['最大心率', fmtNum(activity.max_heart_rate, 0, 'bpm')],
     ]),
     // 平均功率/标准化功率/功率体重比已移到 `powerLines`（跑步专属 + 推算）。
-    // 非跑步活动这三项 **0/107**（写入口限定跑步类型），在这里输出只是空行。
+    // 非跑步活动这三项 **0/117**（写入口限定跑步类型），在这里输出只是空行。
     statRow([
       ['累计爬升', fmtNumIf(activity.total_ascent, 0, 'm')],
       ['累计下降', fmtNumIf(activity.total_descent, 0, 'm')],
@@ -655,20 +655,20 @@ export function buildAnalysisMessages(
     ]),
     elevationLine,
     statRow([['训练负荷', fmtNumIf(activity.training_load, 0)]]),
-    // 恢复时间 / 训练收益: Garmin 官方字段, 真实库 354/354 全有值（recovery_time
+    // 恢复时间 / 训练收益: Garmin 官方字段, 真实库 386/386 全有值（recovery_time
     // 0–5020 分钟, primary_benefit 8 类）。SYSTEM_PROMPT §5 明确要求回答「本次后
     // 需要多少恢复时间」—— 但数据块此前从不提供该字段, 模型只能凭空估算。
     // 两者都不属于「跑步专属」: 力量训练/爬楼同样有官方恢复建议。
     //
-    // 单位与 UI 同源 (`formatRecoveryTime`): 真实库 182/354 条 ≥24 小时、最长
+    // 单位与 UI 同源 (`formatRecoveryTime`): 真实库 195/386 条 ≥24 小时、最长
     // 5020 分钟 —— 统一写「分钟」会让模型输出「5020 分钟」, 与详情页的「3.5 天」
     // 成为同一指标的两个答案。
     statRow([
       ['建议恢复', recoveryLabel(activity.recovery_time)],
       ['训练收益', activity.primary_benefit || null],
     ]),
-    // Garmin 官方 VO2max（区别于本地推算的 vdot_value）。真实库 241/249 跑步有值,
-    // 但**仅跑步**产出（非跑步 0/107）; treadmill_running 6/6 全为空。
+    // Garmin 官方 VO2max（区别于本地推算的 vdot_value）。真实库 261/269 跑步有值,
+    // 但**仅跑步**产出（非跑步 0/117）; treadmill_running 8/8 全为空。
     statRow([['Garmin VO2max', running ? fmtNumIf(activity.garmin_vo2max, 1, 'ml/kg/min') : null]]),
     statRow([
       ['平均海拔', fmtNumIf(activity.avg_altitude, 0, 'm')],
@@ -680,18 +680,18 @@ export function buildAnalysisMessages(
       // 此处与它同源（第四类缺陷：数据块给了模型的数字，页面上要能找到出处）。
       ['平均温度', fmtNumIf(activity.average_temperature, 1, '°C')],
     ]),
-    // 区间时间现在 354/354 全覆盖（本地 5 区口径由逐秒心率推导），标签恒有值；
+    // 区间时间现在 386/386 全覆盖（本地 5 区口径由逐秒心率推导），标签恒有值；
     // 保留 `fmtZoneTimes` 的 `--` 兜底只为旧库/异常活动（无心率记录时写入侧不落值）。
     `心率区间时间: ${fmtZoneTimes(activity.time_in_hr_zone)}`,
-    // 主观感受 / 主观用力 —— **唯一由用户主动输入**的数据（真实库 252/354）。
+    // 主观感受 / 主观用力 —— **唯一由用户主动输入**的数据（真实库 274/386）。
     //
     // 这是「体感 vs 数据」对比的唯一来源：客观指标说「这课很轻」（TE 3.4、
-    // 平均心率 145），而用户标了 RPE 8，才是真正值得解释的信号。实测 251 条里
+    // 平均心率 145），而用户标了 RPE 8，才是真正值得解释的信号。实测 274 条里
     // 只有 1 条（0.4%）偏离，说明两个字段高度自洽 —— 偏离样本才值得单独讲。
     //
     // 所有类型都输出（按字段存在性）：力量/球类不弹窗是设备行为，不是「这类运动
-    // 不该有体感」。`feel = 0` 是有效值（14/252 条「感觉很差」），
-    // 判空必须 `!= null` —— 用真值判断会静默丢掉这 14 条。
+    // 不该有体感」。`feel = 0` 是有效值（16/274 条「感觉很差」），
+    // 判空必须 `!= null` —— 用真值判断会静默丢掉这 16 条。
     ...
       [feelLabel(activity.workout_feel) != null || rpeLabel(activity.workout_rpe) != null
         ? statRow([
@@ -704,10 +704,10 @@ export function buildAnalysisMessages(
             ['体感偏离', feelRpeDivergent(activity.workout_feel, activity.workout_rpe) ? '是' : null],
           ])
         : null],
-    // 估计出汗量 —— 补液建议的直接依据（真实库 350/354，除游泳 0/4）。
+    // 估计出汗量 —— 补液建议的直接依据（真实库 382/386，除游泳 0/4）。
     //
-    // **必须写「约」并说明是设备估算**：实测 306 条有效速率里 88 条撞上
-    // 999–1000 ml/h 的设备上限（p99=999、max=999，无一超过 1000），而真实出汗率
+    // **必须写「约」并说明是设备估算**：实测 382 条有效速率里 88 条 ≥950 ml/h、
+    // 仅 3 条 ≥999（p99=999、max=999.2，无一超过 1000），而真实出汗率
     // 可达 1500–2000 ml/h。它是**保守下限**，模型若当实测值给出补液建议会偏低。
     ...(() => {
       const text = formatSweatLoss(activity.est_sweat_loss);
@@ -727,11 +727,11 @@ export function buildAnalysisMessages(
 
   // 课表（FIT workout_step）。这是「执行质量」唯一的客观基准 —— SYSTEM_PROMPT §2
   // 要求「评估实际执行与预期目标的匹配度（如：计划节奏跑但实际心率过高）」，
-  // 但旧数据块从未提供过任何目标：真实库 285 条带课表活动、225 条跑步活动全部
+  // 但旧数据块从未提供过任何目标：真实库 321 条带课表活动、251 条跑步活动全部
   // 有 `target_type='speed'` 的目标配速区间，模型却只能凭「配速看着像节奏跑」猜。
   //
   // 三处坑（都已在本模块内处理，此处只负责呈现）：
-  //  1. 多步课表曾被解析器压成**最后一步**（120/120 多步课表受影响，60 条的最后一步
+  //  1. 多步课表曾被解析器压成**最后一步**（133/133 多步课表受影响，70 条的最后一步
   //     恰是冷身）—— 拿冷身目标去比整体均速必然判「偏慢」；
   //  2. `duration_sec` 旧格式存的是 FIT 原始**毫秒**（536624700: 2400000 vs 实际 2404 秒）；
   //  3. 目标配速存的是 **mm/s**（2944/3361），不是秒/公里。
@@ -793,7 +793,7 @@ export function buildAnalysisMessages(
         .join('\n')
     : null;
 
-  // 距离行：零距离活动（力量训练/爬楼/HIIT/跳绳，真实库 97/354 条 `distance = 0`）
+  // 距离行：零距离活动（力量训练/爬楼/HIIT/跳绳，真实库 107/386 条 `distance = 0`）
   // 不写「0.00 km」—— 这些运动**本来就没有距离语义**，写出来模型会按「几乎没动」
   // 解读，在复盘里说「训练量极低」。缺距离（`null`）仍写 `--`，那是真的没同步到。
   // 与 `/list` 卡片、仪表盘 `RecentActivityCard`、详情页概览同一纪律。

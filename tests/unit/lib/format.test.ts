@@ -259,7 +259,7 @@ describe('format', () => {
   });
 
   describe('formatRecoveryTime', () => {
-    // 真实库 348 条 recovery_time 分布: 0 分 13 条 / 1-59 分 3 条 /
+    // 真实库 386 条 recovery_time 分布: 0 分 13 条 / 1-59 分 3 条 /
     // 1-23 小时 152 条 / >=24 小时 180 条 (最长 5020 分 ≈ 3.5 天)。
     test('0 分钟照常输出「0 分」(0 = 无需恢复, 是有效结论而非缺失)', () => {
       expect(formatRecoveryTime(0)).toEqual({ value: '0', unit: '分' });

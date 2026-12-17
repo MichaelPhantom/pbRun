@@ -155,7 +155,7 @@ export function buildRunnerProfile(exclude: Activity): RunnerProfile {
   }
 
   // ---- 数据起始年份 (取最早一条跑步; 单人历史通常 < 500 条) ----
-  // 必须与 getStats('total') 的跑步口径一致: 否则「生涯 2140km / 241 次」会配上
+  // 必须与 getStats('total') 的跑步口径一致: 否则「生涯 2422km / 269 次」会配上
   // 一条更早的力量训练年份 (非跑步活动更早入库), 让 AI 误判跑龄。
   try {
     const all = getActivities({ page: 1, limit: 500, runningOnly: true });
@@ -271,7 +271,7 @@ function recentVolume(exclude: Activity, day: string) {
  * Z1-Z5 的占比 (%)。用于判断训练结构 (80/20 原则等)。
  *
  * 口径 = app 的 5 区模型: `time_in_hr_zone` 由逐秒心率推导、长度恒为 5、覆盖全部
- * 活动（真实库 354/354），因此「缺失就跳过」在现网已不会触发，保留只是防御旧数据。
+ * 活动（真实库 386/386），因此「缺失就跳过」在现网已不会触发，保留只是防御旧数据。
  */
 function computeIntensityDist(exclude: Activity, day: string): { zone: number; pct: number }[] {
   try {
@@ -370,7 +370,7 @@ export function formatRunnerProfile(profile: RunnerProfile): string {
     // 第二十四类缺陷：这一段会进入**每一次**活动分析的 prompt，而同一段文本里
     // 跑量与负荷是两种口径 —— 生涯/近期/周环比走 `getStats` 与
     // `getActivities(runningOnly)`（纯跑步），负荷走 `getCombinedTrainingLoads`
-    // （跑步 + 力量）。真实库全历史跑步负荷 18863 / 合并 20880（差 2017）。
+    // （跑步 + 力量）。真实库全历史跑步负荷 19302 / 合并 21472（差 2170）。
     //
     // 不标注的后果比网页更严重：模型会拿「近 28 天 8 次跑步」去解释一个含力量课
     // 的 CTL，然后在回答里编造「你的负荷主要来自跑量」这类因果。

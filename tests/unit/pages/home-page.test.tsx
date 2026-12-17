@@ -256,8 +256,8 @@ describe('DashboardPage (首页) 数据编排', () => {
    *
    * | 页面 | 数据源 | 口径 | 真实库 2026-08 |
    * |------|--------|------|----------------|
-   * | 首页「本月概览」 | `getCombinedTrainingLoads` | 跑步 + 力量 | **2004** |
-   * | `/stats` | `getStats`（带 `runningTypeClause`） | 纯跑步 | **1715** |
+   * | 首页「本月概览」 | `getCombinedTrainingLoads` | 跑步 + 力量 | **1944** |
+   * | `/stats` | `getStats`（带 `runningTypeClause`） | 纯跑步 | **1655** |
    *
    * 差 289（17%），而两处标签都只写「训练负荷」。用户点「全部统计 →」过去，
    * 看到同一个名字下小了一截的数字，既不知道谁对，也不知道差在哪。

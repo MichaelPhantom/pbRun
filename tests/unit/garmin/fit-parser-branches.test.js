@@ -177,7 +177,7 @@ describe('_extractActivityData 分支', () => {
   /**
    * `total_cycles` —— 第十类缺陷（2026-11-07 真实发现）。
    *
-   * FIT session/lap 的 `total_cycles` 在真实库 **350/354** 活动里都有值，但
+   * FIT session/lap 的 `total_cycles` 在真实库 **382/386** 活动里都有值，但
    * 解析器**从不读取**它。它是三种运动的**核心计数指标**：
    *
    * | 运动 | `total_cycles` 语义 | 真实库自证 |
@@ -259,7 +259,7 @@ describe('_extractActivityData 分支', () => {
   /**
    * 主观感受（`workout_feel` / `workout_rpe`）—— 第十类缺陷第二轮。
    *
-   * **`workout_feel = 0` 是有效值**（真实库 14/252 条「感觉最糟」）。
+   * **`workout_feel = 0` 是有效值**（真实库 16/274 条「感觉最糟」）。
    * 任何 `if (feel)` 的真值判断都会静默丢掉这 14 条 —— 这是本轮最容易犯的错。
    */
   test('workout_feel = 0 必须写入（0 是「感觉很差」, 不是缺失）', () => {
@@ -294,7 +294,7 @@ describe('_extractActivityData 分支', () => {
   /**
    * 估计出汗量（`est_sweat_loss`，毫升）—— 第十类缺陷第二轮。
    *
-   * 覆盖 **350/354**（除游泳 0/4）。实测速率上限恰好 999–1000 ml/h
+   * 覆盖 **382/386**（除游泳 0/4）。实测速率上限恰好 999–1000 ml/h
    * （88/342 条达到上限），说明设备内部有 cap —— 展示必须带「约」。
    */
   test('est_sweat_loss: 有值 → 写入（毫升）', () => {
@@ -313,10 +313,10 @@ describe('_extractActivityData 分支', () => {
    * 回归（2026-10-27 审计）：解析器**不得**从 session 里读 `training_load`
    * 一族的字段名 —— 它们都不在 `fit-file-parser` 的 SDK profile 里，
    * 读取恒为 null（死读）。`training_load` 的唯一来源是 `sync.js` 的
-   * `calculateTrainingLoad` 派生（实测与库内 247 条几乎全部一致，仅 4 条早期遗留）。
+   * `calculateTrainingLoad` 派生（实测与库内 269 条几乎全部一致，仅 4 条早期遗留）。
    *
    * 真实存在的是 `training_load_peak`（uint32 原值，实测 2918977），但它与
-   * 库内 training_load（量级 ~50）**不是同一个量**：247 条活动的比值在
+   * 库内 training_load（量级 ~50）**不是同一个量**：269 条活动的比值在
    * 1.2–2.6 倍浮动、相关系数仅 0.72，除以 65536 也无一相等 —— 语义未确认，
    * 不得接线。故解析器对任何 training_load 形态的输入都应保持 undefined。
    */
@@ -350,7 +350,7 @@ describe('_extractActivityData 分支', () => {
   test('session 级心率区间只进 device 列, 不进统计列 time_in_hr_zone', () => {
     // 关键回归: 统计列 time_in_hr_zone 的口径固定为本地 5 区推导。session 级
     // 同名字段是**设备原始数组**（边界方案随固件而变），若漏进统计列，跨活动
-    // 按索引相加就失去物理含义。实测 354/354 个 FIT 的该字段全为空。
+    // 按索引相加就失去物理含义。实测 386/386 个 FIT 的该字段全为空。
     expect(p._extractActivityData({ sessions: [{ time_in_hr_zone: 'oops' }] }).time_in_hr_zone).toBeUndefined();
     expect(
       p._extractActivityData({ sessions: [{ time_in_hr_zone: [1, 2, 3] }] }).device_time_in_hr_zone,
@@ -386,9 +386,10 @@ describe('_extractLapsData 分支', () => {
    *
    * 缺陷原状：lap 用 `duration`（= `total_elapsed_time`，含暂停），于是
    * `598287817` 第 7 段 16 m / 392 s（moving_time）配速显示 **60792 s/km**
-   * —— 16.9 小时/公里。当时真实库 3082 个 lap 里 `average_pace` **2972/2972**
+   * —— 16.9 小时/公里。修复当时真实库 3082 个 lap 里 `average_pace` **2972/2972**
    * 严格等于 `duration/distance`，而 `average_moving_pace` **2972/2972**
    * 等于 `moving_time/distance`；后者才是正确口径（此前从未被 UI 消费）。
+   * 现库 3426 个 lap 里两者分别 3316/3316 逐条相等。
    */
   test('lap 配速/速度: 用计时器时间 total_timer_time, 不是经过时间', () => {
     const [lap] = p._extractLapsData({
@@ -777,7 +778,7 @@ describe('user_profile / workout / hrv 边界', () => {
    * 第七类缺陷：`hrv.time` 里的**漏拍合并值**（`0.725 ≈ 2 × 0.363`）。
    *
    * 设备漏检心搏时会把 2~3 个真实间期合并成一条记录。旧实现对合并值序列直接
-   * 求相邻差，等于把每次漏拍当成一次巨大 RR 跳变 —— 真实库 20 条活动里 4 条
+   * 求相邻差，等于把每次漏拍当成一次巨大 RR 跳变 —— 修复当时真实库 20 条活动里 4 条
    * 算出「RMSSD > 全程 RR 极差」的物理不可能值（163.59 ms vs 极差 108.3 ms）。
    *
    * RMSSD 是「相邻 RR 差值的均方根」，**必然 ≤ 全程 RR 极差**，>1 即自证错误。

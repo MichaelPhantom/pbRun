@@ -6,7 +6,7 @@
  *
  * 这些用例钉住三件容易漂移的事：
  *  ① 楼层**只对爬楼**派生（山地跑的爬升不是楼层）；
- *  ② total_cycles 只对**语义已确认**类型展示（力量 51 条都有值但语义未知）；
+ *  ② total_cycles 只对**语义已确认**类型展示（力量 61 条都有值但语义未知）；
  *  ③ 数值与单位**同生共死**（不渲染孤零零的「次划水」）。
  */
 import { typeMetricsOf } from '@/app/lib/type-metrics';
@@ -94,8 +94,8 @@ describe('typeMetricsOf —— 总次数（仅语义已确认类型）', () => {
   });
 
   /**
-   * **力量课 51 条都有 total_cycles（51/51），但语义未确认** ——
-   * `r(cyc, 时长) = −0.118` 否掉了「次数」假设，而 `r = 0.68` 也不能证明它是
+   * **力量课 61 条都有 total_cycles（61/61），但语义未确认** ——
+   * `r(cyc, 时长) = +0.080` 否掉了「次数」假设，而 `r = 0.68` 也不能证明它是
    * 别的东西。把 73 写成「73 次」是编造语义。
    */
   test.each(['strength_training', 'indoor_cardio', 'hiit', 'basketball', 'table_tennis', 'badminton', 'indoor_cycling'])(
@@ -148,12 +148,12 @@ describe('typeMetricsOf —— 总次数（仅语义已确认类型）', () => {
 /**
  * 力量课的**有效组数**（`workingSets`）—— 与 `total_cycles` 完全不同的字段。
  *
- * 力量课 51 条都有 `total_cycles`（51/51）但语义未确认（`r(cyc, 时长) = −0.118`）；
+ * 力量课 61 条都有 `total_cycles`（61/61）但语义未确认（`r(cyc, 时长) = +0.080`）；
  * 而 `workingSets` 来自 `workout_steps` 的组结构（active/interval 的步数），
  * 语义明确 —— 详情页「有效组数」与 AI 数据块都在用。
  *
  * 两者必须**分开判定**：因为 `total_cycles` 被否掉，就把力量课整类当成
- * 「没有可展示指标」，等于让第二大类（51 条）继续是空壳。
+ * 「没有可展示指标」，等于让第二大类（61 条）继续是空壳。
  */
 describe('typeMetricsOf —— 力量有效组数', () => {
   /** 真实库 `545564519`（跑前激活1）的 `workout_steps`：6 个 active + 6 个 rest。 */

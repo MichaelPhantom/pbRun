@@ -144,10 +144,10 @@ describe('activityTypeIcon', () => {
 });
 
 describe('activityTypeName', () => {
-  // 真实库 348 条: sub_sport_type='通用' 有 269 条 (227 跑步 + 42 非跑步)。
+  // 真实库 386 条: sub_sport_type='通用' 有 297 条 (255 跑步 + 42 非跑步)。
   // 旧实现 `sub_sport_type || sport_type || label` 让 77% 的活动在 AI 数据块里
   // 显示「类型: 通用」—— 非跑步 prompt 要求「按运动专项解读」时类型名失效。
-  test('设备只写「通用」时回落到规范类型名 (275/354 条的真实情况)', () => {
+  test('设备只写「通用」时回落到规范类型名 (297/386 条的真实情况)', () => {
     expect(activityTypeName('basketball', '通用', 'basketball')).toBe('篮球');
     expect(activityTypeName('floor_climbing', '通用', 'floor_climbing')).toBe('爬楼');
     expect(activityTypeName('hiit', '通用', '通用')).toBe('HIIT');
@@ -211,7 +211,7 @@ describe('isInformativeTypeValue', () => {
   /**
    * **第三十三类缺陷：同一个 `activity_type` 下，两个同等具体的子类型被区别对待。**
    *
-   * 真实库 354 条里 `activity_type='running'` 却有具体子类型的两条：
+   * 真实库 386 条里 `activity_type='running'` 却有具体子类型的两条：
    *
    * | activity_id | `sub_sport_type` | 详情页徽标 | 组合名 |
    * |-------------|------------------|-----------|--------|
@@ -323,7 +323,7 @@ describe('isSwimmingType', () => {
  *
  * 旧实现三处（详情页 / `/list` 卡片 / 首页最近活动）都写 `!isRunningType(...)`。
  * 但跑步口径是**三个类型**，于是 `track_running` / `treadmill_running` 被当成
- * 普通路跑 —— 真实库 **13 条活动（田径场 6 + 跑步机 7）在页面上没有任何类型
+ * 普通路跑 —— 真实库 **14 条活动（田径场 6 + 跑步机 8）在页面上没有任何类型
  * 标识**，用户看不出这是操场绕圈还是跑步机。
  *
  * 两者的可比性不同：跑步机的 avg_altitude / total_ascent / GPS 轨迹全为 NULL，
@@ -387,8 +387,8 @@ describe('needsTypeBadge', () => {
  *
  * | 类型 | 条数 | `training_load` 有值 |
  * |------|------|---------------------|
- * | running / treadmill_running / track_running | 247 | 247/247 |
- * | strength_training | 51 | 51/51（2026-11-07 起按 TE 派生） |
+ * | running / treadmill_running / track_running | 269 | 269/269 |
+ * | strength_training | 61 | 61/61（2026-11-07 起按 TE 派生） |
  * | 爬楼 / 室内有氧 / 游泳 / 篮球 / HIIT / 跳绳 / 乒乓 / 羽毛球 / 室内骑行 | 56 | **0/56** |
  *
  * 于是 56 条非跑步活动（占非跑步总数 120 的 47%）在详情页永远挂着一个
@@ -403,13 +403,13 @@ describe('needsTypeBadge', () => {
  * 派生，页面会静默不显示 —— 而这类「同一事实两处判断」正是本项目反复吃的亏。
  */
 describe('producesTrainingLoad', () => {
-  test('跑步三类型全部产出负荷 (247/247)', () => {
+  test('跑步三类型全部产出负荷 (269/269)', () => {
     for (const t of RUNNING_ACTIVITY_TYPES) {
       expect(producesTrainingLoad(t)).toBe(true);
     }
   });
 
-  test('力量训练产出负荷 (51/51, 由训练效应加权派生)', () => {
+  test('力量训练产出负荷 (61/61, 由训练效应加权派生)', () => {
     expect(producesTrainingLoad('strength_training')).toBe(true);
   });
 

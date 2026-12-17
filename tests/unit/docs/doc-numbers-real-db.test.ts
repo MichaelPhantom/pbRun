@@ -97,7 +97,7 @@ describeIfDb('文档里的「真实库」结论必须仍然成立', () => {
   /**
    * **结论二：不是「225 条跑步活动全部带课表」。**
    *
-   * 真实库 247 条跑步里有 **18 条没有 `workout_steps`**（含 2 条跑步机、
+   * 修复当时真实库 247 条跑步里有 **18 条没有 `workout_steps`**（含 2 条跑步机、
    * 以及多场正式比赛 —— 比赛当然没有课表）。文档那句「全部」把
    * 「有课表的跑步活动都带 speed 目标」错误地放大成「所有跑步都有课表」。
    */
@@ -125,7 +125,7 @@ describeIfDb('文档里的「真实库」结论必须仍然成立', () => {
    * 「这列基本没数据」的结论 —— 与事实相反。
    *
    * 但**结论「不要用它做统计」仍然成立**：它的数组长度是 7（不是 5），
-   * 边界方案 21 套随固件变。故本断言钉的是「覆盖」而非「可用性」。
+   * 边界方案 23 套随固件变。故本断言钉的是「覆盖」而非「可用性」。
    */
   test('device_time_in_hr_zone 的覆盖说法必须与真实库一致（历史叙述须显式标注）', () => {
     const total = one('SELECT COUNT(*) AS n FROM activities');
@@ -344,14 +344,14 @@ describeIfDb('文档里的「真实库」结论必须仍然成立', () => {
       }
     });
 
-    test('lap 级区间数组覆盖：hr 3152 / power 3026 / swim_stroke 35', () => {
+    test('lap 级区间数组覆盖：hr 3425 / power 3299 / swim_stroke 35', () => {
       const hr = one('SELECT COUNT(*) AS n FROM activity_laps WHERE time_in_hr_zone IS NOT NULL');
       const pwr = one(
         'SELECT COUNT(*) AS n FROM activity_laps WHERE time_in_power_zone IS NOT NULL',
       );
       const stroke = one('SELECT COUNT(*) AS n FROM activity_laps WHERE swim_stroke IS NOT NULL');
 
-      // features.md 写「`time_in_hr_zone` / `time_in_power_zone` 两列已有值（3152 / 3026 条）」
+      // features.md 写「`time_in_hr_zone` / `time_in_power_zone` 两列已有值（3425 / 3299 条）」
       const line = features
         .split('\n')
         .find((l) => /两列已有值（\d+ \/ \d+ 条）/.test(l));
@@ -371,7 +371,7 @@ describeIfDb('文档里的「真实库」结论必须仍然成立', () => {
       });
     });
 
-    test('lap 级 `intensity` 覆盖 3074/3153', () => {
+    test('lap 级 `intensity` 覆盖 3347/3426', () => {
       const withIntensity = one(
         'SELECT COUNT(*) AS n FROM activity_laps WHERE intensity IS NOT NULL',
       );
@@ -422,7 +422,7 @@ describeIfDb('文档里的「真实库」结论必须仍然成立', () => {
      * 从文档里抽出「N 套」类断言，并按**最近的前置主题词**归到心率 / 功率。
      *
      * 为什么要按主题词而不是按行：真实文档里两种区间常写在同一句
-     * （「心率区间原始 21 套边界（归一后 7 套）、设备功率数组原始 18 套边界」），
+     * （「心率区间原始 23 套边界（归一后 7 套）、设备功率数组原始 18 套边界」），
      * 按行取数会让两条断言互相污染 —— 一个数字被拿到另一条口径下去比。
      */
     const texts = [features, apiRef, dataSync];
@@ -458,16 +458,16 @@ describeIfDb('文档里的「真实库」结论必须仍然成立', () => {
      * **结论九：区间边界「原始 N 套 / 归一 M 套」必须能从真实库求出来。**
      *
      * 这是本轮最后统一的一处表述。历史上同一事实被写成 `16 套` / `18 套` /
-     * `19 套` / `21 套` 四种，因为「套」的口径没说清：
+     * `19 套` / `21 套` / `23 套` 多种，因为「套」的口径没说清：
      *
-     *  - **原始套数** = `DISTINCT 数组字符串`（心率 21、功率 18）；
+     *  - **原始套数** = `DISTINCT 数组字符串`（心率 23、功率 18）；
      *  - **归一后套数** = 把每个数组除以其最大值（心率）/ FTP（功率）再取整
      *    （心率 7、功率 3）。
      *
      * 两种都真实，但混着写就变成「同一个数字在四份文档里四个值」。本守卫
      * 钉住「只要写了套数，就必须与真实库的某一种口径相符」，并禁止旧值。
      */
-    test('心率区间原始 21 套 / 归一后 7 套 必须与真实库一致', () => {
+    test('心率区间原始 23 套 / 归一后 7 套 必须与真实库一致', () => {
       const rows = db
         .prepare('SELECT hr_zone_boundaries AS h FROM activities WHERE hr_zone_boundaries IS NOT NULL')
         .all() as Array<{ h: string }>;
@@ -493,7 +493,7 @@ describeIfDb('文档里的「真实库」结论必须仍然成立', () => {
       // 文档 / skill 若写「N 套」，必须命中两种口径之一。
       //
       // **按「离得最近的主题词」归类**，不按行 —— 本轮修的那句话恰好把两种
-      // 区间写在同一行：「心率区间原始 21 套边界（归一后 7 套）、设备功率数组
+      // 区间写在同一行：「心率区间原始 23 套边界（归一后 7 套）、设备功率数组
       // 原始 18 套边界（归一后 3 套）」。按行归类会让 18/3 污染心率断言，
       // 这正是第三十六类要治的病（同一行两组数字必须各归各的分母）。
       const claims = zoneClaims(texts, 'hr');

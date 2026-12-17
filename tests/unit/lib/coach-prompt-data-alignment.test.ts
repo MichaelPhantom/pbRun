@@ -7,7 +7,7 @@
  * 模型只能二选一 —— 编造，或写「数据缺失」。两者都在伤害可信度。审计发现过三类：
  *
  * 1. **幽灵指标**：跑步 prompt 要求「触地平衡（理想 50/50）」，还给了输出示例
- *    `52/48%` —— 而 `activities.average_gct_balance` **354/354 全 NULL**
+ *    `52/48%` —— 而 `activities.average_gct_balance` **386/386 全 NULL**
  *    （设备用哨兵 16383 表示「未测量」）。模型永远拿不到这个数。
  * 2. **幽灵表格**：分析页 prompt 要求「说明三张区间表的分母不同」，但教练上下文
  *    里只有心率区的「强度分布」，配速/功率区间从未注入。
@@ -54,7 +54,7 @@ describe('数据块 · 区间结构', () => {
       ],
       vdot: 46.7,
       power: [zoneRow({ zone: 3, total_duration: 900, total_distance: 4000, avg_power: 280, avg_heart_rate: 158 })],
-      reference: { ftp_median_watts: 350, distinct_ftp_count: 14, laps_without_ftp: 7 },
+      reference: { ftp_median_watts: 349, distinct_ftp_count: 15, laps_without_ftp: 7 },
     });
     expect(text).toContain('【区间结构】');
     // 配速区间：分母是 VDOT，且给出百分比分布
@@ -64,8 +64,8 @@ describe('数据块 · 区间结构', () => {
     expect(text).toContain('均 5:00/km');
     // 功率区间：分母是各活动 FTP，且必须披露参照值与「不可按绝对瓦数横向比」
     expect(text).toContain('分母 = 各活动自身 FTP');
-    expect(text).toContain('参照 350W');
-    expect(text).toContain('14 个不同 FTP');
+    expect(text).toContain('参照 349W');
+    expect(text).toContain('15 个不同 FTP');
     expect(text).toContain('不可按绝对瓦数横向比');
     // 无 FTP 的段不是零功率
     expect(text).toContain('7 段因活动无 FTP 未计入');
@@ -203,7 +203,7 @@ describe('提示词引用的数据块必须真实存在', () => {
 });
 
 describe('幽灵指标不得以「要你分析」的形式出现', () => {
-  test('跑步 prompt 不再要求触地平衡（设备 354/354 不写）', () => {
+  test('跑步 prompt 不再要求触地平衡（设备 386/386 不写）', () => {
     // 允许「禁止索要」的说明句，但不得作为分析项或输出示例
     expect(SINGLE_RUNNING_PROMPT).not.toContain('触地平衡 52/48');
     expect(SINGLE_RUNNING_PROMPT).not.toContain('触地平衡：左右对称性');
@@ -382,7 +382,7 @@ describe('主观感受 / 出汗量 / SWOLF：提示词必须说清用法', () =>
   });
 
   test('提示词必须禁止把体感当客观指标', () => {
-    // 真实库 r(feel,rpe) = −0.856，体感与客观高度自洽 —— 但 RPE 含睡眠/情绪/天气
+    // 真实库 r(feel,rpe) = −0.865，体感与客观高度自洽 —— 但 RPE 含睡眠/情绪/天气
     expect(SINGLE_RUNNING_PROMPT).toMatch(/\*\*不要\*\*把体感\s*\n?当客观指标|不要\*\*把体感/);
   });
 
@@ -434,8 +434,8 @@ describe('total_cycles 语义白名单：提示词必须说清', () => {
   });
 
   test('提示词必须带上反证数字（否则模型会自己「合理推断」）', () => {
-    // 力量：r(cyc, 时长) = −0.118；室内有氧：5/19/66/474
-    expect(SINGLE_NON_RUNNING_PROMPT).toMatch(/-0\.118|−0\.118/);
+    // 力量：r(cyc, 时长) = +0.080；室内有氧：5/19/66/474
+    expect(SINGLE_NON_RUNNING_PROMPT).toMatch(/\+?0\.080/);
     expect(SINGLE_NON_RUNNING_PROMPT).toMatch(/5\/19\/66\/474|5.*19.*66.*474/);
   });
 

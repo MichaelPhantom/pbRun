@@ -71,13 +71,13 @@ const powerRows: PowerZoneStat[] = [
   },
 ];
 
-/** 真实库实测: 241 条活动 14 个不同 FTP (338–379W), 中位数 350W。 */
+/** 真实库实测: 269 条活动 15 个不同 FTP (336–379W), 中位数 349W。 */
 const powerRef: PowerZoneReference = {
-  ftp_median_watts: 350,
-  ftp_device_count: 33,
+  ftp_median_watts: 349,
+  ftp_device_count: 61,
   ftp_zone_boundary_count: 208,
-  activity_count: 241,
-  distinct_ftp_count: 14,
+  activity_count: 269,
+  distinct_ftp_count: 15,
   laps_without_ftp: 0,
 };
 
@@ -222,22 +222,22 @@ describe('PowerZoneMetricsTable (功率区间, %FTP 口径)', () => {
     expect(cells).toContain('4:00:00'); // 14400 秒
   });
 
-  test('参照瓦数按中位 FTP 换算 (ceil 下界: 350W → Z2 228-279W)', () => {
+  test('参照瓦数按中位 FTP 换算 (ceil 下界: 349W → Z2 227-279W)', () => {
     const { container } = render(<PowerZoneMetricsTable data={powerRows} reference={powerRef} />);
     const cells = Array.from(container.querySelectorAll('tbody td')).map((td) => td.textContent);
-    // ceil(350*65%)=228 / ceil(350*80%)=280 → Z2 = 228-279W
-    expect(cells).toContain('228-279W');
+    // ceil(349*65%)=227 / ceil(349*80%)=280 → Z2 = 227-279W
+    expect(cells).toContain('227-279W');
   });
 
   /**
-   * 最关键的契约: 中位 FTP **不是**区间定义域。14 个不同 FTP 必须被写出来,
-   * 否则读者会把「Z2 228-279W」当成所有活动统一适用的定义 —— 而活动 1
+   * 最关键的契约: 中位 FTP **不是**区间定义域。15 个不同 FTP 必须被写出来,
+   * 否则读者会把「Z2 227-279W」当成所有活动统一适用的定义 —— 而活动 1
    * (FTP 338) 的 Z2 实际是 220-270W。这是功率区间表与配速/心率区间表
    * 的本质差异 (后两者的分母在用户范围内唯一)。
    */
   test('披露「共 N 个不同 FTP」与「不是绝对瓦数」, 不把参照值伪装成定义域', () => {
     render(<PowerZoneMetricsTable data={powerRows} reference={powerRef} />);
-    expect(screen.getByText(/共 14 个不同 FTP/)).toBeInTheDocument();
+    expect(screen.getByText(/共 15 个不同 FTP/)).toBeInTheDocument();
     expect(screen.getByText(/不是绝对瓦数/)).toBeInTheDocument();
     // 区间归属声明按「每次活动各自的 FTP」, 而非全局 FTP
     expect(screen.getByText(/每次活动各自的 FTP/)).toBeInTheDocument();
@@ -267,9 +267,9 @@ describe('PowerZoneMetricsTable (功率区间, %FTP 口径)', () => {
   });
 
   /**
-   * Z5 没有上界 —— 必须渲染成 `350W+` 而不是 `350-nullW`。
+   * Z5 没有上界 —— 必须渲染成 `349W+` 而不是 `349-nullW`。
    * `powerZoneRanges` 对 Z5 返回 `maxW: null`, 若模板直接拼 `${minW}-${maxW}W`
-   * 会输出「350-nullW」或「350-W」, 用户看到的是坏字符串而不是开区间。
+   * 会输出「349-nullW」或「349-W」, 用户看到的是坏字符串而不是开区间。
    */
   test('Z5 开区间渲染为 `N W+` (不是 `N-nullW`)', () => {
     const withZ5: PowerZoneStat[] = [
@@ -278,10 +278,10 @@ describe('PowerZoneMetricsTable (功率区间, %FTP 口径)', () => {
     ];
     const { container } = render(<PowerZoneMetricsTable data={withZ5} reference={powerRef} />);
     const cells = Array.from(container.querySelectorAll('tbody td')).map((td) => td.textContent);
-    // ceil(350*100%)=350 → Z5 = 350W+
-    expect(cells).toContain('350W+');
+    // ceil(349*100%)=349 → Z5 = 349W+
+    expect(cells).toContain('349W+');
     expect(cells.join('|')).not.toContain('null');
-    expect(cells.join('|')).not.toContain('350-W');
+    expect(cells.join('|')).not.toContain('349-W');
   });
 
   /**

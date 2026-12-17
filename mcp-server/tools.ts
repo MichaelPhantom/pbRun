@@ -84,11 +84,11 @@ export async function registerTools(server: McpServer): Promise<void> {
         'type 传 `all` 或留空 = 不过滤（返回全部运动）; 传具体键（如 strength_training）才筛选。' +
         '默认每页 20 条: pagination.total 为筛选后的总条数, 未取完时请用 offset 翻页 (limit 最大 100)。' +
         '**`q` 搜索同时匹配活动名称与运动类型的中文名**（与 get_month_summaries 的 `q` 同口径）: ' +
-        '真实库 51 条力量课的名字是「全身循环2」「跑前激活1」「核心稳定性1」, 里面没有一个字是「力量」—— ' +
-        '只查名称会 0 条命中, 以为库里没有力量训练。' +
+        '真实库 61 条力量课里只有 9 条名字含「力量」, 其余是「全身循环2」「跑前激活1」「核心稳定性1」—— ' +
+        '只查名称会漏掉 52 条, 以为库里没有力量训练。' +
         '⚠ **`q` 与 `type` 的 pagination.total 是不同口径, 不要互相校验**: ' +
-        '`q=力量` 与 `type=strength_training` 在真实库都返回 51 条, 但 ' +
-        '`q=跑步` 会命中全部跑步活动的**名称**里的「跑步」字样（不等于 `type=running` 的 233 条）。',
+        '`q=力量` 与 `type=strength_training` 在真实库都返回 61 条, 但 ' +
+        '`q=跑步` 会命中名称里含「跑步」字样的活动（不等于 `type=running` 的 255 条）。',
       inputSchema: {
         limit: z.number().int().min(1).max(100).optional().describe('每页数量 (1-100, 默认 20)'),
         offset: z.number().int().min(0).optional().describe('偏移量 (默认 0)'),
@@ -153,7 +153,7 @@ export async function registerTools(server: McpServer): Promise<void> {
         '爬楼=总步数（爬楼活动全有值；÷楼层 14.6–29.0 步/层）；' +
         '跑步=步幅周期数（≈ 步频÷2，对跑者无语义，不展示）；' +
         '**力量训练 / 室内有氧 / HIIT / 球类的 total_cycles 语义未确认，不要解读、不要当次数引用** ——' +
-        '力量 `r(cyc, 时长) = −0.118`（n=51，同模板 15.2min→51 而 28.1min→40）、' +
+        '力量 `r(cyc, 时长) = +0.080`（n=61，同模板 15.2min→51 而 28.1min→40）、' +
         '室内有氧同名「5 分钟平板支撑挑战」出现 5/19/66/474、' +
         '篮球 53min 1685 次折合 32「触球」/分不符合任何球类常识；' +
         '**不要 ×2**（×2 是 avg_cadence 单侧周期→spm 的换算，不适用于计数）；' +
@@ -164,19 +164,19 @@ export async function registerTools(server: McpServer): Promise<void> {
         '但它构成未知 —— **不要给它算每 100m 效率**（那会凭空造出一个数）。' +
         '**分段训练角色来自设备，不是配速推断**：`get_activity_laps` 返回的 lap.intensity 是 ' +
         'FIT 里设备记录的计划结构（warmup/interval/recovery/rest/cooldown/active，' +
-        '覆盖约 97.5% 的分段）。映射：interval→主课、recovery/rest→恢复、' +
+        '覆盖约 97.7% 的分段）。映射：interval→主课、recovery/rest→恢复、' +
         'warmup→热身、cooldown→冷身；**active 只表示「这段在计时」不是主课** ' +
         '（657456825 全程 22 段都是 active，一次匀速跑），遇到 active/255/缺失请按配速自行判断。' +
-        '旧版按配速推断角色，与设备值仅约 73% 一致，典型错误是把配速偏快的' +
+        '旧版按配速推断角色，与设备值仅约 72% 一致，典型错误是把配速偏快的' +
         '首段判成「主课」而设备标的是「热身」——复盘间歇课必须以 intensity 为准。' +
         '**主观感受 / 出汗量 / 泳池规格（真实库约 71%–99% 覆盖，各自不同）**：' +
         'workout_feel 是用户主动输入的主观感受，取值 0/25/50/75/100（很差→很好），' +
-        '**0 是有效值**（约 5.6% 的活动填了「感觉很差」），判空必须 != null；' +
+        '**0 是有效值**（约 5.8% 的填写者选了「感觉很差」），判空必须 != null；' +
         'workout_rpe 是主观用力（Borg CR10 1–10，0 不是合法档），' +
-        '与 workout_feel 严格反向（r=−0.856，feel 各档 RPE 均值 8.1/5.9/3.8/2.4/1.4）——' +
+        '与 workout_feel 严格反向（r=−0.865，feel 各档 RPE 均值 8.1/6.0/3.7/2.4/1.3）——' +
         '两者偏离（feel≥75 且 RPE≥6，或 feel≤25 且 RPE≤3）仅约 0.4% 命中，出现即值得单独解释；' +
         'est_sweat_loss 是**设备估算**出汗量（ml，约 99% 活动有值，游泳 0/4），' +
-        '内部速率上限约 1000 ml/h（约 26% 的活动已触顶），真实出汗率可达 1500–2000 ml/h，' +
+        '内部速率上限约 1000 ml/h（约 23% 的活动已达 950+ ml/h），真实出汗率可达 1500–2000 ml/h，' +
         '**是保守下限**，补液建议按它算会偏低，引用必须带「约」；' +
         'pool_length（米，FIT scale=100 已应用，不要再 ÷100）/num_active_lengths（活跃趟数）' +
         '仅游泳有（4/4），自证：num_active_lengths × pool_length == distance×1000（4/4 精确）；' +
@@ -217,11 +217,11 @@ export async function registerTools(server: McpServer): Promise<void> {
         '是秒/公里，每 100m 配速 = `average_pace ÷ 10`（仅对秒/公里成立，不要对 km/h 做 ÷10，' +
         'km/h 换算要 360 ÷ 速度）；' +
         '`distance = 0` 的休息段没有配速语义，`average_pace` 为 null，不要读成 0。' +
-        '**`intensity` 是设备记录的分段训练角色**（FIT lap intensity，覆盖约 97.5% 的分段）：' +
+        '**`intensity` 是设备记录的分段训练角色**（FIT lap intensity，覆盖约 97.7% 的分段）：' +
         'warmup→热身、interval→主课、recovery/rest→恢复、cooldown→冷身；' +
         '**`active` 只表示「这段在计时」，不是主课**（657456825 全程 22 段都是 active）；' +
         '`255`/缺失 = 设备未记录，此时才可按配速推断。' +
-        '设备值与按配速推断仅约 73% 一致，复盘间歇课以 intensity 为准。' +
+        '设备值与按配速推断仅约 72% 一致，复盘间歇课以 intensity 为准。' +
         '**`swim_stroke` 是泳姿（第十三类缺陷）**：`freestyle`/`backstroke`/`breaststroke`/`butterfly`/' +
         '`drill`/`mixed`/`im`。**session 级该字段恒 255（无效），只有本工具返回的 lap 级有真实值**' +
         '（真实库 4 条游泳 79 段里 35 段有值，含 freestyle/backstroke/breaststroke/mixed）；' +
@@ -346,7 +346,7 @@ export async function registerTools(server: McpServer): Promise<void> {
    *
    * 没有它，模型只能从「已取到的活动」里推断类型键 —— 与 Web 记录页此前的缺陷
    * 完全同源：默认只取最近 20 条（往往全是跑步），于是模型以为库里只有跑步，
-   * 永远不会去 `list_activities({type:'strength_training'})` 查那 51 条力量课。
+   * 永远不会去 `list_activities({type:'strength_training'})` 查那 61 条力量课。
    * 与 Web 下拉的 `getActivityTypes()` 是同一个函数，口径自动一致。
    */
   await server.registerTool(
@@ -375,11 +375,11 @@ export async function registerTools(server: McpServer): Promise<void> {
         'totalDistance 为米, totalDuration 为秒。' +
         '⚠️ **各指标的「差值来源」不是同一个类型**: totalTrainingLoad 的差全部来自力量' +
         '(真实库全历史 2017, 爬楼 0); 而 **totalAscent 的差 1312m 全部来自爬楼**' +
-        '(力量训练 58 条爬升合计恒为 0); totalDistance 的差 11.9km 来自游泳/球类。' +
+        '(力量训练 61 条爬升合计恒为 0); totalDistance 的差 11.9km 来自游泳/球类。' +
         '用户拿 Garmin 总爬升与本工具对比时, 多出来的是爬楼, 不是力量。' +
         '⚠️ **totalTrainingLoad 是纯跑步负荷, 不是合并负荷** —— 与 ' +
         'get_training_load_analysis 的合并口径（跑步 + 力量）不同: 真实库 2026-08 ' +
-        '这里 1655 而合并口径 1944（差 289 / 17%）、2026 全年 16470 vs 18324（差 1854）。两个口径都对, ' +
+        '这里 1655 而合并口径 1944（差 289 / 17%）、2026 全年 16909 vs 18916（差 2007）。两个口径都对, ' +
         '**算 ACWR/CTL/TSB 必须用 get_training_load_analysis 的合并值**, 不要拿本工具的 ' +
         'totalTrainingLoad 去算; 反过来也不要因为两者不等就判定数据错误。' +
         '⚠️ **averageVDOT 是「该周期内」的算术平均**, 与网站 `/stats` 九格里的「当前跑力」' +
@@ -517,9 +517,9 @@ export async function registerTools(server: McpServer): Promise<void> {
   /**
    * 功率区间分析 —— 与 get_pace_zone_analysis / get_hr_zone_analysis 并列的第三张区间表。
    *
-   * **为什么必须显式声明「按各活动自身 FTP 归区」**：真实库 241 条有功率的跑步活动
-   * 共 14 个不同 FTP（338–379W）。若模型以为 `ranges` 是所有活动通用的定义域，
-   * 它会用「Z2 = 228–279W」去解读一条 FTP 338 的活动（实际 Z2 = 220–270W），
+   * **为什么必须显式声明「按各活动自身 FTP 归区」**：真实库 269 条有功率的跑步活动
+   * 共 15 个不同 FTP（336–379W）。若模型以为 `ranges` 是所有活动通用的定义域，
+   * 它会用「Z2 = 227–279W」去解读一条 FTP 338 的活动（实际 Z2 = 220–270W），
    * 结论就错了。因此 description 必须同时给出「%FTP 归一」与「参照 FTP 是参照值」。
    */
   await server.registerTool(
@@ -529,7 +529,7 @@ export async function registerTools(server: McpServer): Promise<void> {
       description:
         '按 **%FTP 五区** (Z1<65% / Z2<80% / Z3<90% / Z4<100% / Z5≥100%) 聚合分段 (laps) 的' +
         '时长/距离/次数/平均功率/心率/步频/步幅。**跑步口径**：非跑步活动不计入。' +
-        '区间归属按**每次活动各自的 FTP** 计算（真实库 14 个不同 FTP），故跨活动可比的是区间' +
+        '区间归属按**每次活动各自的 FTP** 计算（真实库 15 个不同 FTP），故跨活动可比的是区间' +
         '占比与训练量，**不是绝对瓦数**；`reference.ftp_median_watts` 是参与活动的中位 FTP，' +
         '仅作瓦数换算的参照值，不是任何一次活动的 FTP。`ranges` 由该参照 FTP 派生（下界 ceil）。' +
         'total_distance 为米, total_duration 为秒。无 FTP 的 lap 被跳过并计入 reference.laps_without_ftp。',

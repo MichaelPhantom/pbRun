@@ -2,7 +2,7 @@
  * 运动类型口径 —— 「哪些活动算跑步」的**唯一纯函数来源**。
  *
  * 为什么需要单独一个模块：`activities` 表同时存放跑步与篮球/游泳/力量训练
- * （生产库 348 条里 107 条非跑步），而跑步类型集合被三处需要：
+ * （生产库 386 条里 117 条非跑步），而跑步类型集合被三处需要：
  *
  *  1. `db.ts` 的 SQL 片段 `runningTypeClause`（表现分析口径过滤）；
  *  2. `activity-insight-service.ts` 的配速对比守卫（非跑步不比配速）；
@@ -102,8 +102,8 @@ export function activityTypeIcon(type: string | null | undefined): string {
 /**
  * 设备 `sub_sport_type` / `sport_type` 里**不含任何运动信息**的取值。
  *
- * Garmin 对多数活动只写「通用」：真实库 348 条里 `sub_sport_type='通用'` 有
- * **269 条**（227 跑步 + 篮球/爬楼/HIIT/跳绳/乒乓 42 条）。它们不是「子类型是通用」，
+ * Garmin 对多数活动只写「通用」：真实库 386 条里 `sub_sport_type='通用'` 有
+ * **297 条**（255 跑步 + 篮球/爬楼/HIIT/跳绳/乒乓 42 条）。它们不是「子类型是通用」，
  * 而是「设备没填子类型」。
  */
 const DEGENERATE_TYPE_VALUES = new Set(['通用', '训练', '其他', '未知']);
@@ -120,7 +120,7 @@ const CANONICAL_TYPE_NAMES = new Set(Object.values(ACTIVITY_TYPE_LABELS));
  * `CANONICAL_TYPE_NAMES` 只能回答前者 —— 它是一张扁平集合。于是当同一个字符串
  * **既是某类型的规范名、又是另一类型的合法子类型**时，判定会自相矛盾。
  *
- * 真实库实证（354 条）：`activity_type='running'` 却带具体子类型的两条活动 ——
+ * 真实库实证（386 条）：`activity_type='running'` 却带具体子类型的两条活动 ——
  *
  * | activity_id | `sub_sport_type` | 详情页徽标 | 组合名 |
  * |-------------|------------------|-----------|--------|
@@ -167,7 +167,7 @@ function isMoreSpecificTypeName(
 /**
  * 活动的**完整类型名** —— AI 数据块、详情页徽标共用的唯一来源。
  *
- * 为什么不能直接 `sub_sport_type || sport_type`：真实库里 275/354 条活动的
+ * 为什么不能直接 `sub_sport_type || sport_type`：真实库里 297/386 条活动的
  * `sub_sport_type` 是「通用」，它 truthy，于是优先胜出 —— AI 数据块对
  * **约 78% 的活动**输出「类型: 通用」，模型看不出这是跑步还是爬楼。非跑步 prompt
  * 又要求「按运动专项解读（游泳看每 100m 配速 / 力量训练看组数 / 球类看间歇密度）」，
@@ -224,7 +224,7 @@ export function activityTypeName(
  *
  * 旧实现三处（详情页 / `/list` 卡片 / 首页最近活动）都写 `!isRunningType(...)`。
  * 但跑步口径是**三个类型**（`running` / `track_running` / `treadmill_running`），
- * 于是后两者被当成普通路跑 —— **真实库 13 条活动（田径场 6 + 跑步机 7）
+ * 于是后两者被当成普通路跑 —— **真实库 14 条活动（田径场 6 + 跑步机 8）
  * 在页面上没有任何类型标识**，用户看不出这是操场绕圈还是跑步机。
  *
  * 这不是「细节」：跑步机的 `avg_altitude` / `total_ascent` / GPS 轨迹全为 NULL，
@@ -256,17 +256,17 @@ export function needsTypeBadge(type: string | null | undefined): boolean {
  * 概览没跟上** —— 那里是无条件渲染：
  * `{ value: activity.training_load != null ? ... : '--', label: '训练负荷' }`。
  *
- * 真实库实证（354 条）：
+ * 真实库实证（386 条）：
  *
  * | 类型 | 条数 | `training_load` 有值 |
  * |------|------|---------------------|
- * | running / treadmill_running / track_running | 247 | **247/247** |
- * | strength_training | 51 | **51/51**（2026-11-07 起按训练效应加权派生） |
+ * | running / treadmill_running / track_running | 269 | **269/269** |
+ * | strength_training | 61 | **61/61**（2026-11-07 起按训练效应加权派生） |
  * | 爬楼 / 室内有氧 / 游泳 / 篮球 / HIIT / 跳绳 / 乒乓 / 羽毛球 / 室内骑行 | 56 | **0/56** |
  *
- * 于是 56 条活动（占非跑步 120 条的 47%）在详情页永远挂着一个「-- 训练负荷」。
+ * 于是 56 条活动（占非跑步 117 条的 48%）在详情页永远挂着一个「-- 训练负荷」。
  * 用户看到 `--` 会以为同步失败，而真相是这项运动根本没有这个指标 ——
- * 与「平均功率」在 107 条非跑步活动上永远 `--` 是同一类噪音。
+ * 与「平均功率」在 117 条非跑步活动上永远 `--` 是同一类噪音。
  *
  * ## 为什么不在页面里写类型判断
  *

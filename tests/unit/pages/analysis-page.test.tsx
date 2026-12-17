@@ -368,19 +368,19 @@ describe('app/analysis/AnalysisClient.tsx 渲染', () => {
   test('功率区间表披露参照 FTP 与「多套 FTP」事实 (不把中位数当定义域)', async () => {
     db.getPowerZoneStats.mockReturnValue({
       zones: powerZone(3),
-      // 真实库实测: 241 条活动 14 个不同 FTP (338–379W) —— 必须写出来,
-      // 否则读者会以为 350W 就是 Z2 的起点定义。
-      reference: powerRef(350, 14),
+      // 真实库实测: 269 条活动 15 个不同 FTP (336–379W) —— 必须写出来,
+      // 否则读者会以为 349W 就是 Z2 的起点定义。
+      reference: powerRef(349, 15),
     });
     render(await AnalysisPage({ searchParams: Promise.resolve({}) }));
 
     const table = screen.getByRole('table', { name: /功率区间/ });
     expect(table).toBeInTheDocument();
-    // 参照瓦数按中位 FTP 350 换算: Z1 0-227W / Z2 228-279W / Z3 280-314W
-    // (ceil(350*65%)=228, ceil(350*80%)=280, ceil(350*90%)=315)
-    expect(table.textContent).toContain('228-279W');
+    // 参照瓦数按中位 FTP 349 换算: Z1 0-226W / Z2 227-279W / Z3 280-314W
+    // (ceil(349*65%)=227, ceil(349*80%)=280, ceil(349*90%)=315)
+    expect(table.textContent).toContain('227-279W');
     // 必须说明这不是单次活动的 FTP
-    expect(screen.getByText(/共 14 个不同 FTP/)).toBeInTheDocument();
+    expect(screen.getByText(/共 15 个不同 FTP/)).toBeInTheDocument();
     expect(screen.getByText(/不是绝对瓦数/)).toBeInTheDocument();
   });
 

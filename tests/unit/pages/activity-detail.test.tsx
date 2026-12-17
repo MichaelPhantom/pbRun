@@ -116,7 +116,7 @@ const activity = {
   average_ground_contact_time: 231,
   average_vertical_oscillation: 7.4,
   average_vertical_ratio: 8.1,
-  // Garmin 官方字段: 真实库 354/354 全有值（含 107 条非跑步活动）。
+  // Garmin 官方字段: 真实库 386/386 全有值（含 117 条非跑步活动）。
   // 此前库里有值、prompt 也要求回答「本次后需要多少恢复时间」, 但 UI/prompt 都没拿到。
   recovery_time: 1454,
   primary_benefit: '有氧阈值',
@@ -264,7 +264,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
       '步幅',
       '平均功率',
       '建议恢复',
-      // 2026-11 补齐：全部 353/353（或 268/353）有值却零展示
+      // 2026-11 补齐：全部 386/386（或 385/386）有值却零展示
       '最大心率',
       '有氧训练效果',
       '热量',
@@ -355,7 +355,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
   });
 
   /**
-   * 徽标缺陷：真实库 275/354 条活动的 `sub_sport_type` 是「通用」。
+   * 徽标缺陷：真实库 297/386 条活动的 `sub_sport_type` 是「通用」。
    * 旧实现无条件渲染两个徽标 → 详情页出现「通用」「训练」这类**零信息**标签，
    * 而真正有意义的「田径场」反而和「通用」并列。同一条活动还会因为
    * `sport_type='跑步'` 被排除而漏掉细节。
@@ -365,7 +365,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
       ...activity,
       activity_type: 'basketball',
       sport_type: 'basketball', // 设备原始枚举, 未翻译
-      sub_sport_type: '通用', // 真实库 275/354 条的取值
+      sub_sport_type: '通用', // 真实库 297/386 条的取值
       name: '',
     });
     render(await page('2002'));
@@ -390,7 +390,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
   });
 
   /**
-   * 训练课表卡片。真实库 289/354 条活动有 `workout_steps`，其中 229 条跑步活动
+   * 训练课表卡片。真实库 321/386 条活动有 `workout_steps`，其中 251 条跑步活动
    * 全部带 speed 目标配速区间 —— 这是「执行质量」唯一客观基准，此前 UI 与 AI 都没呈现。
    * 解析层三层缺陷见 app/lib/workout.ts（多步压成最后一步 / 毫秒当秒 / mm/s）。
    */
@@ -539,17 +539,17 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
   /**
    * 概览「有值就展示」的判别式（2026-11 审计）。
    *
-   * 这一族缺陷：字段在库里 **354/354** 有值、AI 数据块也给了模型，但详情页从不展示 ——
+   * 这一族缺陷：字段在库里 **386/386** 有值、AI 数据块也给了模型，但详情页从不展示 ——
    * 用户看到模型说「训练效果 3.6、消耗 542 kcal」，却在页面上找不到出处。
    *
-   * 真实库覆盖（activities 全 354 条）：
+   * 真实库覆盖（activities 全 386 条）：
    * | 字段 | 覆盖 | 缺陷性质 |
    * |------|------|----------|
-   * | `max_heart_rate` | 354/354 | 只有平均值，无法判断「有没有顶到极限」 |
-   * | `total_training_effect` | 354/354 | 非跑步唯一的强度量化手段（提示词明确要求用它） |
-   * | `calories` | 354/354 | 同上，提示词要求「TE + 区间 + 热量」量化非跑步强度 |
-   * | `total_descent` | 269/354 | 只给爬升会漏掉下坡的离心负荷 |
-   * | `garmin_vo2max` | 239/247 跑步 | 124 条「即时跑力」为 --，其中 120 条官方值在库里（另 4 条跑步机两者皆无） |
+   * | `max_heart_rate` | 386/386 | 只有平均值，无法判断「有没有顶到极限」 |
+   * | `total_training_effect` | 386/386 | 非跑步唯一的强度量化手段（提示词明确要求用它） |
+   * | `calories` | 386/386 | 同上，提示词要求「TE + 区间 + 热量」量化非跑步强度 |
+   * | `total_descent` | 291/386 | 只给爬升会漏掉下坡的离心负荷 |
+   * | `garmin_vo2max` | 261/269 跑步 | 103 条「即时跑力」为 --，其中 101 条官方值在库里（另 2 条跑步机两者皆无） |
    */
   test('高覆盖官方字段必须展示: 最大心率/训练效果/热量/累计下降/Garmin VO2max', async () => {
     render(await page('1007'));
@@ -573,7 +573,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     expect(within(overview).getByText('Garmin VO2max')).toBeInTheDocument();
     expect(within(overview).getByText('51.4')).toBeInTheDocument();
     expect(within(overview).getByText('即时跑力')).toBeInTheDocument();
-    // 平均海拔 239/354、平均温度 232/354 —— 数据块给了模型，页面也必须有出处。
+    // 平均海拔 261/386、平均温度 254/386 —— 数据块给了模型，页面也必须有出处。
     // 海拔是「同配速为什么更累」的基准线（重庆 250–300m vs 昆明 1890m）；
     // 温度是提示词要求引用的「环境可比」输入。
     expect(within(overview).getByText('平均海拔')).toBeInTheDocument();
@@ -581,7 +581,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     expect(within(overview).getByText('平均温度')).toBeInTheDocument();
     expect(within(overview).getByText('24.5')).toBeInTheDocument();
     expect(within(overview).getByText('°C')).toBeInTheDocument();
-    // 瞬时最大速度 49/354（跑步 39）—— AI 数据块给了模型，页面必须有出处。
+    // 瞬时最大速度 71/386（跑步 61）—— AI 数据块给了模型，页面必须有出处。
     // 标签必须带「瞬时」：这不是可持续能力（与 max_power 同一纪律）。
     expect(within(overview).getByText('瞬时最大速度')).toBeInTheDocument();
     expect(within(overview).getByText('28.8')).toBeInTheDocument();
@@ -603,7 +603,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     const overview = screen.getByText('活动概览').closest('section')!;
     expect(within(overview).queryByText('Garmin VO2max')).toBeNull();
     expect(within(overview).getByText('即时跑力')).toBeInTheDocument();
-    // 训练收益 354/354 有值（8 类），与「建议恢复」同属 Garmin 官方结论
+    // 训练收益 386/386 有值（8 类），与「建议恢复」同属 Garmin 官方结论
     expect(within(overview).getByText('训练收益')).toBeInTheDocument();
     expect(within(overview).getByText('有氧阈值')).toBeInTheDocument();
   });
@@ -851,12 +851,12 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
   });
 
   /**
-   * 零距离活动（力量训练 51 条、爬楼 30 条等）的「距离」格必须**整格不渲染**，
+   * 零距离活动（力量训练 61 条、爬楼 30 条等）的「距离」格必须**整格不渲染**，
    * 而不是显示 `--`。
    *
    * 与「平均功率」同一原则（见上一条测试）：一个恒为空的数据格会让人以为数据
-   * 缺失/同步失败，而不是「这项运动没有距离语义」。真实库 97/354 条活动
-   * `distance = 0`，其中 51 条力量训练、30 条爬楼。
+   * 缺失/同步失败，而不是「这项运动没有距离语义」。真实库 107/386 条活动
+   * `distance = 0`，其中 61 条力量训练、30 条爬楼。
    *
    * 注意与 `distance = null`（数据缺失）区分：那种情况仍显示 `--`。
    */
@@ -889,7 +889,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
 
   /**
    * 田径场跑 / 跑步机必须显示类型徽标 —— 它们属于跑步口径（`isRunningType` 为真），
-   * 旧条件 `!running` 会让这 13 条活动**完全没有类型标识**。
+   * 旧条件 `!running` 会让这 14 条活动**完全没有类型标识**。
    *
    * 为什么这不是「细节」：跑步机的 avg_altitude / total_ascent / GPS 轨迹全为 NULL，
    * 配速不含风阻与坡度；田径场每圈 400m，配速可精确对标。三种跑步的可比性不同。
@@ -971,7 +971,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     // 但绝不能把它当步频（spm）展示
     expect(within(overview).queryByText('步频')).toBeNull();
     expect(within(overview).queryByText('spm')).toBeNull();
-    // 平均功率: 真实库 107 条非跑步活动全部无功率(0/107) → 整格不渲染,
+    // 平均功率: 真实库 117 条非跑步活动全部无功率(0/117) → 整格不渲染,
     // 而不是永远显示 '--' 让人以为同步失败
     expect(within(overview).queryByText('平均功率')).toBeNull();
     expect(within(overview).queryByText("27'50''")).toBeNull();
@@ -1254,7 +1254,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
   /**
    * 主观感受 / 主观用力 / 估计出汗量（第十类缺陷第二轮）。
    *
-   * `workout_feel` / `workout_rpe` 是**唯一由用户主动输入**的数据（252/354）。
+   * `workout_feel` / `workout_rpe` 是**唯一由用户主动输入**的数据（274/386）。
    * 两格都按**字段存在性**渲染，不按运动类型门控 —— 力量/球类不弹窗是设备
    * 行为，不是「这类运动不该有体感」。跑步必须显示（233/233 有值）。
    */
@@ -1317,7 +1317,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     expect(within(overview).getByText('良好')).toBeInTheDocument();
   });
 
-  test('估计出汗量带「约」（设备估算值, 350/354）', async () => {
+  test('估计出汗量带「约」（设备估算值, 382/386）', async () => {
     db.getActivityById.mockReturnValue({
       ...activity,
       activity_type: 'running',
@@ -1350,9 +1350,9 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
    * **可推算却从未推算** 缺陷族在详情页的呈现（2026-10-27）。
    *
    * `intensity_factor` / `training_stress_score` / `average_power_to_weight`
-   * 三列真实库 **0/354** 有值（TSS/IF 是 Garmin Connect 云端算的，不写进 FIT），
+   * 三列真实库 **0/386** 有值（TSS/IF 是 Garmin Connect 云端算的，不写进 FIT），
    * 旧实现因此整项不渲染 —— 用户看不到「这次跑得多用力」。输入其实全在：
-   * NP 247/247、`power_zone_boundaries[3]`=FTP 247/247、体重 247/247。
+   * NP 269/269、`power_zone_boundaries[3]`=FTP 269/269、体重 269/269。
    */
   test('跑步概览展示推算的 FTP/IF/TSS/功率体重比', async () => {
     db.getActivityById.mockReturnValue({
@@ -1391,8 +1391,8 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     expect(within(overview).getByText('437')).toBeInTheDocument();
   });
 
-  test('非跑步活动不渲染 FTP/标准化功率 (非跑步 0/107 有功率), 但官方训练效果照常', async () => {
-    // 真实库非跑步活动 average_power / normalized_power 全为 NULL（0/107），
+  test('非跑步活动不渲染 FTP/标准化功率 (非跑步 0/117 有功率), 但官方训练效果照常', async () => {
+    // 真实库非跑步活动 average_power / normalized_power 全为 NULL（0/117），
     // power_zone_boundaries 也全是 [null×8]。这四格必须整块不渲染，而不是显示 `--`。
     db.getActivityById.mockReturnValue({
       ...activity,
@@ -1427,7 +1427,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
    * 「该运动不产出」→ **整项不输出**；「该活动没测到」→ 保留标签 + `--`。
    * AI 数据块早就按 `fmtNumIf` 整项略去，详情页却无条件渲染。
    *
-   * 真实库 354 条实证：跑步 247/247 有值、力量 51/51 有值，
+   * 真实库 386 条实证：跑步 269/269 有值、力量 61/61 有值，
    * **其余 9 类 0/56 全 NULL**（爬楼 30 / 室内有氧 9 / 游泳 4 / 篮球 3 /
    * HIIT 3 / 跳绳 3 / 乒乓 2 / 羽毛球 1 / 室内骑行 1）。
    *
@@ -1462,7 +1462,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     expect(within(overview).getByText('平均心率')).toBeInTheDocument();
   });
 
-  test('力量训练仍渲染「训练负荷」(51/51 有值, 2026-11-07 起按 TE 派生)', async () => {
+  test('力量训练仍渲染「训练负荷」(61/61 有值, 2026-11-07 起按 TE 派生)', async () => {
     db.getActivityById.mockReturnValue({
       ...activity,
       activity_type: 'strength_training',
@@ -1479,8 +1479,8 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     expect(within(overview).getByText('60.0')).toBeInTheDocument();
   });
 
-  test('非跑步活动不渲染平均海拔/平均温度 (非跑步 0/107 有值, 室内无 GPS 无环境温度)', async () => {
-    // 真实库 `avg_altitude` / `average_temperature` 在 107 条非跑步活动上全为 NULL
+  test('非跑步活动不渲染平均海拔/平均温度 (非跑步 0/117 有值, 室内无 GPS 无环境温度)', async () => {
+    // 真实库 `avg_altitude` / `average_temperature` 在 117 条非跑步活动上全为 NULL
     // （写入口限定跑步类型）。即使库里被写入脏值，也不该出现在力量/球类页面上。
     db.getActivityById.mockReturnValue({
       ...activity,
@@ -1541,7 +1541,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     expect(within(overview).queryByText('3866')).toBeNull();
   });
 
-  test('海拔净高差与累计爬升分开呈现 (196/239 条净高差 < 累计爬升)', async () => {
+  test('海拔净高差与累计爬升分开呈现 (218/261 条净高差 < 累计爬升)', async () => {
     db.getActivityById.mockReturnValue({
       ...activity,
       min_altitude: 435,
@@ -1559,7 +1559,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     expect(within(overview).getByText('76')).toBeInTheDocument();
   });
 
-  test('缺 max_altitude/min_altitude 时不渲染海拔净高差 (239/354 有值)', async () => {
+  test('缺 max_altitude/min_altitude 时不渲染海拔净高差 (261/386 有值)', async () => {
     db.getActivityById.mockReturnValue({ ...activity, avg_altitude: 300, total_ascent: 50, max_altitude: null, min_altitude: null });
     render(await page('3004'));
     const overview = screen.getByText('活动概览').closest('section')!;
@@ -1567,7 +1567,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     expect(within(overview).queryByText('海拔净高差')).toBeNull();
   });
 
-  test('最高步频进「跑步动态」卡 (241/241 跑步活动有值, 此前零消费)', async () => {
+  test('最高步频进「跑步动态」卡 (269/269 跑步活动有值, 此前零消费)', async () => {
     db.getActivityById.mockReturnValue({ ...activity, average_cadence: 180, max_cadence: 188 });
     render(await page('3005'));
     const card = screen.getByText('跑步动态').closest('section')!;
@@ -1576,7 +1576,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
   });
 
   test('只有 max_cadence 无跑姿三项时, 跑步动态卡仍渲染 (渲染条件不能只靠单一罕见字段)', async () => {
-    // 真实库 average_gct_balance 354/354 全为 NULL; 若渲染条件只判它就永远不渲染。
+    // 真实库 average_gct_balance 386/386 全为 NULL; 若渲染条件只判它就永远不渲染。
     db.getActivityById.mockReturnValue({
       ...activity,
       average_gct_balance: null,
@@ -1607,8 +1607,8 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
   });
 
   /**
-   * 分段功率列。真实库 **2827/2827** 条跑步 lap 都有 `average_power`
-   * （track/treadmill 也 100%），非跑步 lap **0/255** —— 不是「这次没测到」，
+   * 分段功率列。真实库 **3306/3306** 条跑步 lap 都有 `average_power`
+   * （track/treadmill 也 100%），非跑步 lap **0/120** —— 不是「这次没测到」，
    * 是这类运动不产出。旧实现只有活动级「平均功率」一个数，逐段功率从未展示，
    * 于是「间歇的主课段功率是否真的高于恢复段」这个执行质量核心证据不可见。
    */
@@ -1684,8 +1684,8 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
   });
 
   test('非跑步且记录无海拔 → 标题只说「心率 趋势」, 不空承诺海拔', async () => {
-    // 真实库实测: 107 条非跑步活动的 activity_records 里 altitude 全部为
-    // 0/null(0/107), 旧标题写死「心率 / 海拔 趋势」是空承诺。
+    // 真实库实测: 117 条非跑步活动的 activity_records 里 altitude 全部为
+    // 0/null(0/117), 旧标题写死「心率 / 海拔 趋势」是空承诺。
     db.getActivityById.mockReturnValue({ ...activity, activity_type: 'lap_swimming', name: '泳池游泳' });
     db.getActivityRecords.mockReturnValue(
       records.map((r) => ({ ...r, altitude: 0, cadence: 48, pace: null })),
@@ -1699,9 +1699,9 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
     expect(screen.queryByText(/配速 趋势/)).toBeNull();
   });
 
-  test('gct_balance 缺失但有触地时间/垂直摆动 → 跑步动态仍渲染(真实库 354/354 全是这种)', async () => {
-    // 真实库实测: average_gct_balance 354/354 全为 NULL, 而触地时间与垂直摆动
-    // 在 247/247 条跑步活动中都有值。旧展示条件只判 gct_balance, 导致这张卡片
+  test('gct_balance 缺失但有触地时间/垂直摆动 → 跑步动态仍渲染(真实库 386/386 全是这种)', async () => {
+    // 真实库实测: average_gct_balance 386/386 全为 NULL, 而触地时间与垂直摆动
+    // 在 269/269 条跑步活动中都有值。旧展示条件只判 gct_balance, 导致这张卡片
     // 在生产环境从未渲染过 —— 已有的跑姿数据用户永远看不到。
     db.getActivityById.mockReturnValue({
       ...activity,
@@ -1724,7 +1724,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
   });
 
   test('非跑步活动即便有触地时间/垂直摆动也不渲染跑步动态', async () => {
-    // 这三项是跑步步态指标: 游泳/球类没有步态语义。真实库非跑步全为 NULL(0/107),
+    // 这三项是跑步步态指标: 游泳/球类没有步态语义。真实库非跑步全为 NULL(0/117),
     // 但写入门控一旦失效就会泄漏, 所以 UI 侧也按 running 双保险。
     db.getActivityById.mockReturnValue({
       ...activity,
@@ -1784,7 +1784,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
 /**
  * 分段「主要区间」列 —— lap 级区间秒数的唯一展示位。
  *
- * 背景：lap 级 `time_in_hr_zone` 历来 0/3153 全 NULL（设备不写 lap 级区间数组），
+ * 背景：lap 级 `time_in_hr_zone` 修复前 0/3153 全 NULL（设备不写 lap 级区间数组，现 3425/3426），
  * 现由 fit-parser 从逐秒记录按 lap 时间窗推导（app 5 区口径、长度恒 5）。但
  * 「算了不展示」本身就是本项目的一类缺陷 —— 没有这一列，推导出来的 lap 级
  * 区间就永远不会被任何人看到。
@@ -1933,10 +1933,10 @@ describe('最快分段以服务端为准 (不重复实现)', () => {
  * | 位置 | 旧文案 | 真实库后果 |
  * |------|--------|-----------|
  * | `#` 列 | `lap.lap_index` | 表格第一行显示 **0** |
- * | 徽章 | `最快 K{bestLapIndex}` | **19/247** 条跑步活动渲染成 `最快 K0` |
+ * | 徽章 | `最快 K{bestLapIndex}` | **20/269** 条跑步活动渲染成 `最快 K0` |
  * | 徽章（间歇课） | 同上 | `650375691`（8.31km/16 段）写 `最快 K11`，而该段真实位置是 **5.81–6.81km** |
  *
- * `K{n}` 这个写法本身也在撒谎：真实库跑步 lap 只有 **56.0%**（1765/3153）落在
+ * `K{n}` 这个写法本身也在撒谎：真实库跑步 lap 只有 **59.1%**（1955/3306）落在
  * 950–1050 m，时间切段的间歇课可以有 0.08 km 的段。故只在「每段都约 1 km」时
  * 保留紧凑写法，否则改用累计距离区间（与 `llm.ts` 的分段行同一写法）。
  */
@@ -2123,7 +2123,7 @@ describe('力量训练活动详情', () => {
  *
  * | 类型 | 反证 |
  * |------|------|
- * | 力量 | `r(total_cycles, 时长) = −0.118`（n=51）；同模板「核心稳定性4」15.2min→51、28.1min→40 |
+ * | 力量 | `r(total_cycles, 时长) = +0.080`（n=61）；同模板「核心稳定性4」15.2min→51、28.1min→40 |
  * | 室内有氧 | 同名「5 分钟平板支撑挑战」出现 5 / 19 / 66 / 474 |
  *
  * 现在只展示两条判据都满足的类型（结构自证 `Σlap==session` + 独立锚点）。
@@ -2306,8 +2306,8 @@ describe('total_cycles 语义白名单（第十一类缺陷）', () => {
 /**
  * 第十二类缺陷：分段**训练角色**来自设备（FIT lap `intensity`），不是配速推断。
  *
- * 设备在 lap 里记录了每段意图（覆盖真实库 3058/3137 = 97.5%）。旧实现从不读它，
- * 角色列按配速推断 —— 实测与设备值仅 **73.2% 一致**（747/1021 段）。
+ * 设备在 lap 里记录了每段意图（覆盖真实库 3347/3426 = 97.7%）。旧实现从不读它，
+ * 角色列按配速推断 —— 实测与设备值仅**约 72% 一致**（结构化多段 1055 段里 293 段判错）。
  * 最典型：第一段配速快就被推断成「主课」，而设备明确标的是「热身」。
  */
 describe('分段角色优先取设备值（第十二类缺陷）', () => {

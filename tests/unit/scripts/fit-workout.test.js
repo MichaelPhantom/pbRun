@@ -3,7 +3,7 @@
  *
  * 守三类真实缺陷：
  *  1. `fit-file-parser@2.3.3` 对 `workout_step` 走 `default:` 分支（覆盖而非 push），
- *     多步课表只剩最后一步 —— 真实库 120 条多步课表全部受影响；
+ *     多步课表只剩最后一步 —— 真实库 133 条多步课表全部受影响；
  *  2. `duration_value` 在 `duration_type='time'` 时是**毫秒**；
  *  3. `custom_target_value_*` 在 `target_type='speed'` 时是 **mm/s**。
  *

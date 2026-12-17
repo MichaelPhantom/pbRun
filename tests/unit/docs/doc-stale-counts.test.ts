@@ -77,6 +77,12 @@ const SOURCES = [
   'app/lib/llm.ts',
   'app/lib/coach-prompts.ts',
   'app/lib/components/charts/ActivityInsightPanel.tsx',
+  'app/lib/components/charts/PowerZoneMetricsTable.tsx',
+  'app/lib/components/ai/followup-suggestions.ts',
+  'app/lib/strength.ts',
+  'app/lib/type-metrics.ts',
+  'app/lib/format.ts',
+  'app/lib/training-effect.ts',
   'app/components/dashboard/RecentActivityCard.tsx',
   'app/list/ListClient.tsx',
   'app/pages/[id]/ActivityDetailClient.tsx',
@@ -88,6 +94,8 @@ const SOURCES = [
   'scripts/garmin/backfill-pace.js',
   'scripts/garmin/backfill-power-zones.js',
   'scripts/garmin/validate-data.js',
+  'scripts/garmin/backfill-strength-load.js',
+  'scripts/garmin/sync.js',
   'scripts/common/db-manager.js',
   'scripts/common/vdot-segment.js',
   'scripts/testing/make-fixture-db.js',
@@ -104,7 +112,10 @@ const SOURCES = [
  * 这份清单是**历史事故清单**，不是「所有错误数字」—— 每加一个，都是因为它在
  * 某个文档/注释里以「现状」口吻出现过并已变假。
  */
-const STALE_ACTIVITY_TOTALS = ['348', '353', '349', '246', '241', '234', '242', '285', '306'];
+const STALE_ACTIVITY_TOTALS = [
+  '348', '353', '349', '246', '241', '234', '242', '285', '306',
+  '354', '377', '383', '384',
+];
 const STALE_LAP_TOTALS = [
   '3082',
   '3137',
@@ -116,6 +127,7 @@ const STALE_LAP_TOTALS = [
   '2972',
   '3080',
   '1714',
+  '3153', '3351', '3401', '3402', '3292', '3275',
 ];
 const STALE = new Set([...STALE_ACTIVITY_TOTALS, ...STALE_LAP_TOTALS]);
 

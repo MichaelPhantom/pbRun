@@ -39,9 +39,9 @@ npm test -- tests/unit/lib/db-mcp.test.ts tests/unit/mcp/analysis.test.ts tests/
 - `tests/unit/mcp/analysis.test.ts` — 降采样 / 日期 / 心率区间 / 跨期对比 / ACWR 纯逻辑
 - `tests/unit/mcp/tools-comparables.test.ts` — 当次可比工具的成功/活动不存在/深挖缺失路径
 
-## 工具清单 (19 个)
+## 工具清单 (21 个)
 
-基础数据 (14 个, 复用 db.ts): `list_activities`, `get_activity`, `get_activity_laps`,
+基础数据 (15 个, 复用 db.ts): `list_activities`, `get_activity`, `get_activity_laps`,
 `get_activity_records` (支持降采样), `get_activity_track` (路线轨迹), `get_stats`,
 `get_personal_records`, `get_vdot_history`, `get_vdot_trend`, `get_hr_zone_analysis`,
 `get_pace_zone_analysis`, `get_power_zone_analysis` (%FTP 五区, 按各活动自身 FTP 归区),
@@ -53,6 +53,9 @@ prompt 的 contextText), `compare_periods` (跨期对比), `get_training_load_an
 力量训练 (2 个, 2026-11 新增): `get_strength_sessions` (结构化画像: 计划名/有效组数/
 工作休息比/结构类型/强度域/训练效应/恢复建议/派生负荷), `get_strength_loads`
 (按本地日期聚合的力量负荷)
+
+健康数据 (1 个): `get_daily_wellness` (RHR / 睡眠 / 效率 / BB / HRV 逐日序列),
+另有 `get_activity_types` (全库运动类型与条数, 先调再筛的入口)
 
 ## 统计口径 (三套, 不可混用)
 
@@ -68,12 +71,12 @@ prompt 的 contextText), `compare_periods` (跨期对比), `get_training_load_an
 | 想拿 | 可得性 | 依据 |
 |---|---|---|
 | 动作名（深蹲/卧推） | ❌ | FIT 里没有 `set` 消息；Garmin 只在云端 `exerciseSets` 提供 |
-| 重量 / 次数 | ❌ | 同上（51 条本地 FIT 实测 `set`/`exercise_title` 消息数为 0） |
-| 训练计划名 | ✅ 49/51 | `activities.workout_name` |
-| 组结构（active/rest 交替） | ✅ 49/51 | `activities.workout_steps` JSON |
-| 时长 / 平均心率 / 卡路里 | ✅ 51/51 | 平铺列 |
-| 训练效应 (TE) | ✅ 51/51 | `total_training_effect` |
-| 官方恢复建议 | ✅ 51/51 | `recovery_time`（**分钟**） |
+| 重量 / 次数 | ❌ | 同上（61 条本地 FIT 实测 `set`/`exercise_title` 消息数为 0） |
+| 训练计划名 | ✅ 59/61 | `activities.workout_name` |
+| 组结构（active/rest 交替） | ✅ 59/61 | `activities.workout_steps` JSON |
+| 时长 / 平均心率 / 卡路里 | ✅ 61/61 | 平铺列 |
+| 训练效应 (TE) | ✅ 61/61 | `total_training_effect` |
+| 官方恢复建议 | ✅ 61/61 | `recovery_time`（**分钟**） |
 
 因此这两个工具**不返回**「组数 × 重量」这类容量字段 —— 硬造就是假数据。输出的是
 「计划名 + 有效组数 + 工作/休息时长比 + 强度域」这套真实可推导的画像。
@@ -83,9 +86,9 @@ prompt 的 contextText), `compare_periods` (跨期对比), `get_training_load_an
 `时长(h) × 100 × 域系数`，域系数按**训练效应**加权：
 `high 1.5 / tempo 1.3 / base 1.0 / recovery 0.6 / unknown 0.8`。
 
-为什么不复用跑步的 HR-TRIMP：力量心率响应滞后且峰值低（真实库 51 条平均心率
-73–129），套 Z1 系数 0.6 会让负荷趋近于零，等于没接。真实库回填后力量负荷均值
-32.7（跑步 73.2）。
+为什么不复用跑步的 HR-TRIMP：力量心率响应滞后且峰值低（真实库 61 条平均心率
+68–129），套 Z1 系数 0.6 会让负荷趋近于零，等于没接。真实库回填后力量负荷均值
+35.6（跑步 71.8）。
 
 **量纲说明**：与库内跑步 `training_load` 同量纲，但**不是** Garmin 官方
 `training_load_peak`（后者与库内值比值 1.2–2.6 倍浮动、不可换算）。

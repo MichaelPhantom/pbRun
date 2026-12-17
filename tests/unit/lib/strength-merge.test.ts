@@ -5,7 +5,7 @@
  *  - `load` 相加：力量训练也是负荷，ACWR/CTL 必须看见它（否则每周 2 次力量课隐形）；
  *  - `distance` / `duration` / `runs` 只取跑步：`duration` 喂给「当月均配速」
  *    （Σduration / Σdistance），混入力量时长会把配速拖慢 —— 这正是 db.ts 大注释
- *    里用实测数字守住的线（369 → 989 s/km）。
+ *    里用实测数字守住的线（2026-10-27 审计实测 369 → 989 s/km）。
  */
 import {
   mergeStrengthIntoTrainingLoads,

@@ -35,7 +35,7 @@ export default async function DashboardPage() {
   const startStr = trainingLoadFetchStart(endStr);
 
   // 并行取数 (server, 互不依赖)
-  // 力量训练: 只取最近 6 个月（首页要的是「当前状态」，不是 51 条全史）。
+  // 力量训练: 只取最近 6 个月（首页要的是「当前状态」，不是 61 条全史）。
   // 上限 100 是 getStrengthSessions 的夹取值，与下面 limit 一起保证不越界。
   const strengthStart = localMonthKeyMinusMonths(monthStr, 5) + '-01';
 

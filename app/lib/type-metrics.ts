@@ -3,7 +3,7 @@
  *
  * ## 为什么需要这一层
  *
- * 真实库 354 条里 **120 条非跑步**（力量 51、爬楼 30、室内有氧 9、游泳 4、
+ * 真实库 386 条里 **117 条非跑步**（力量 61、爬楼 30、室内有氧 9、游泳 4、
  * 篮球 3、HIIT 3、跳绳 3、乒乓 2、羽毛球 1、室内骑行 1）。此前这些活动在
  * `/list` 卡片与首页「最近活动」卡片上只有「时长 + 类型徽标」——
  * 爬楼 30 条（`distance` 全 0、`training_load` 全 null）就是一个纯空壳。
@@ -28,14 +28,14 @@
  *    高度」，不是「爬了多少层楼」—— 同一个 `total_ascent ÷ 3.048` 算式在两种
  *    语义下都算得通，但结论完全不同。故类型门控在**这里**，不在调用方。
  * 2. **`total_cycles` 只对语义已确认的类型展示**（`cycleCountLabel` 白名单：
- *    游泳 / 跳绳 / 爬楼）。力量课 51 条都有 `total_cycles`（51/51），但
- *    `r(cyc, 时长) = −0.118` 否掉了「次数」假设 —— 把 73 写成「73 次」是编造。
+ *    游泳 / 跳绳 / 爬楼）。力量课 61 条都有 `total_cycles`（61/61），但
+ *    `r(cyc, 时长) = +0.080` 否掉了「次数」假设 —— 把 73 写成「73 次」是编造。
  *    **未确认类型整格不渲染，绝不用「总计数/其他/杂项」兜底**。
  * 3. **力量课的 `total_cycles` 不可用，但「有效组数」可用** —— 两者是完全不同的
- *    字段，不要因为前者被否掉就连后者一起丢。力量课 49/51 有 `workout_steps`
+ *    字段，不要因为前者被否掉就连后者一起丢。力量课 59/61 有 `workout_steps`
  *    （组结构 JSON），`buildStrengthProfile()` 从中数出 `workingSets`（active/
  *    interval 且非循环控制步）。这是**真实可推导**的（详情页与 AI 都在用），
- *    卡片上也必须给 —— 否则 51 条力量（第二大类）依然只有「时长 + 负荷 + 徽标」。
+ *    卡片上也必须给 —— 否则 61 条力量（第二大类）依然只有「时长 + 负荷 + 徽标」。
  */
 
 import { cycleCountLabel, cycleLapLabel } from '@/app/lib/cycles';
@@ -70,8 +70,8 @@ export interface TypeMetrics {
   /**
    * 力量课的**有效组数**（active/interval 且非循环控制步的步数）。
    *
-   * 与 `cycles` 是两个完全不同的字段：力量课 51 条都有 `total_cycles` 但语义
-   * 未确认（`r(cyc, 时长) = −0.118`），而 `workingSets` 是从 `workout_steps`
+   * 与 `cycles` 是两个完全不同的字段：力量课 61 条都有 `total_cycles` 但语义
+   * 未确认（`r(cyc, 时长) = +0.080`），而 `workingSets` 是从 `workout_steps`
    * 的组结构数出来的，语义明确（详情页「有效组数」与 AI 数据块都在用）。
    * 仅 `strength_training` 且 `workout_steps` 可解析时非 null。
    */
@@ -83,7 +83,7 @@ export interface TypeMetricsSource {
   activity_type?: string | null;
   total_ascent?: number | null;
   total_cycles?: number | null;
-  /** 力量课组结构 JSON（`strength_training` 专用，49/51 有值）。 */
+  /** 力量课组结构 JSON（`strength_training` 专用，59/61 有值）。 */
   workout_steps?: unknown;
   /** 力量课计划名回落链的一环（`buildStrengthProfile` 需要）。 */
   name?: string | null;

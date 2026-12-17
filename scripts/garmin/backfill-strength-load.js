@@ -6,7 +6,7 @@
  *
  * `sync.js` 的 `calculateTrainingLoad` 派生分支历史上只对跑步三类型开放
  * （`runnableTypes2 = ['running', 'treadmill_running', 'track_running']`），于是
- * 生产库 51 条 `strength_training` 的 `training_load` **全部为 NULL** —— 每周
+ * 生产库 61 条 `strength_training` 的 `training_load` **全部为 NULL** —— 每周
  * 2 次力量课对 ACWR/CTL/TSB 的贡献恒为 0。这是教练视角的盲区：身体不区分
  * 负荷来源，力量训练同样消耗恢复预算。
  *

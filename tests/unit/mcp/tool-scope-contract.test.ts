@@ -108,7 +108,7 @@ describe('MCP tool description 必须声明统计口径', () => {
   /**
    * 活动日志类工具返回的 `distance` / `distanceKm` 必须声明**三态**。
    *
-   * 真实库 97/354 条活动 `distance = 0`（力量 51、爬楼 30、室内有氧 9、HIIT/跳绳/
+   * 真实库 107/386 条活动 `distance = 0`（力量 61、爬楼 30、室内有氧 9、HIIT/跳绳/
    * 室内骑行 7）—— 这些运动本来就没有距离语义（按组/按层/按次）。模型只看到
    * `distance: 0` 会得出「这次几乎没运动」的结论，而实际是 1 小时力量课。
    *
@@ -142,7 +142,7 @@ describe('MCP tool description 必须声明统计口径', () => {
   /**
    * `type=all` 的语义必须在 description 里写明。
    *
-   * 这是 UI「所有类型」的选项值，不是库里的类型键（生产库 353 条无一条叫 all）。
+   * 这是 UI「所有类型」的选项值，不是库里的类型键（生产库 386 条无一条叫 all）。
    * 若模型照字面传 `all` 而服务端没归一，会拿到空列表并推断「用户没有活动」——
    * 这是「数据在库里、模型看不到」的静默缺陷，只有写进 description 才能防住。
    */
@@ -216,7 +216,7 @@ describe('MCP tool description 必须声明统计口径', () => {
    * 功率强度字段的口径契约（2026-10-27）。
    *
    * 三个字段设备**从不写入**（`intensity_factor` / `training_stress_score` /
-   * `average_power_to_weight` 真实库 0/354），但可由 NP ÷ FTP、时长 × IF²、
+   * `average_power_to_weight` 真实库 0/386），但可由 NP ÷ FTP、时长 × IF²、
    * 平均功率 ÷ 体重推算。MCP 若不说明，模型会以为「字段为空 = 该活动没功率数据」，
    * 或把派生的 TSS 与官方 TL 当同一指标。
    */
@@ -249,7 +249,7 @@ describe('MCP tool description 必须声明统计口径', () => {
    *
    * `hrv_rmssd` 曾经算错：FIT `hrv.time` 是逐拍 RR 长度，但设备漏检心搏时会把
    * 2~3 个间期合并成一条（`0.725 ≈ 2 × 0.363`）。旧实现对合并值直接求相邻差，
-   * 20 条活动里 4 条算出「RMSSD > 全程 RR 极差」的物理不可能值，且
+   * 修复当时 20 条活动里 4 条算出「RMSSD > 全程 RR 极差」的物理不可能值，且
    * `r(平均心率, RMSSD) = +0.723`（生理上应为负相关）。
    *
    * description 必须说明三件事，否则模型会把它当可靠指标引用：
@@ -258,7 +258,7 @@ describe('MCP tool description 必须声明统计口径', () => {
    *   ③ `hrv_rmssd_ratio` 的生理区间与失效判据（自证性检验）。
    *
    * **第三十六类缺陷（2026-11-08）**：这条断言原来钉的是 `20/353` —— 一个
-   * **会随每次同步漂移的绝对分母**。库里进第 354 条活动时它会转红，而
+   * **会随每次同步漂移的绝对分母**。库里进第 387 条活动时它会转红，而
    * description 的**结论**（覆盖极低、不能跨活动比）完全没错。同一纪律已在
    * `skill-doc-contract.test.ts` 里为 skill 定过：模型读到的文本里只写
    * **稳定量级**，绝对计数留给文档。
@@ -283,7 +283,7 @@ describe('MCP tool description 必须声明统计口径', () => {
    * 曾经把设备**配置值**当个人指标写进 description：
    * `user_weight/user_height/resting_heart_rate_fit(用户档案)`。
    *
-   * `resting_heart_rate_fit` 是手表日级配置（211/354 仅 7 个取值 42–48，同日多
+   * `resting_heart_rate_fit` 是手表日级配置（243/386 仅 7 个取值 42–48，同日多
    * 活动同值），`user_height` 全站仅 4 个取值且无任何计算引用。把它们并列成
    * 「用户档案」会让模型以为拿到了本次训练的个体化指标。
    */
@@ -334,7 +334,7 @@ describe('MCP tool description 必须声明统计口径', () => {
    *
    * 心率区间的分母是 MAX_HR、配速区间的分母是 VDOT, 两者在用户范围内唯一,
    * 所以「Z2 心率 140-155」可以直接当定义域讲。功率区间的分母是 **FTP, 且逐活动
-   * 不同**（真实库 241 条活动 14 个不同值, 338–379W）。description 若只说
+   * 不同**（真实库 269 条活动 15 个不同值, 336–379W）。description 若只说
    * 「Z2<80%」而不点明「按各活动自身 FTP」+「reference 是参照值」, 模型会拿
    * 参照 FTP 的瓦数范围去解读所有活动, 得出错误的强度结论。
    */
@@ -373,7 +373,7 @@ describe('MCP tool description 必须声明统计口径', () => {
    *
    * 与 Web 记录页的缺陷完全同源：没有这个工具，模型只能从 `list_activities`
    * 首页结果推断类型 —— 默认按时间倒序、最近往往全是跑步，于是模型以为库里
-   * 只有跑步，永远不会去查那 51 条力量课。description 必须写明「先调本工具
+   * 只有跑步，永远不会去查那 61 条力量课。description 必须写明「先调本工具
    * 再按类型筛选」，否则模型不会想到用它。
    */
   test('get_activity_types 声明为全库清单 + 先调再筛', () => {
@@ -437,15 +437,15 @@ describe('游泳划频的单位声明', () => {
 describe('分段角色必须声明「来自设备 intensity，不是配速推断」（第十二类缺陷）', () => {
   /**
    * 缺陷 24：详情页分段「角色」列一直按配速推断，而设备在 FIT lap 的
-   * `intensity` 里明确记录了计划意图（覆盖约 97.5% 的分段）。两者只有
-   * 73.2% 一致 —— 模型若不知道这一点，会自己按配速重判主课段。
+   * `intensity` 里明确记录了计划意图（覆盖约 97.7% 的分段）。两者只有
+   * 约 72% 一致 —— 模型若不知道这一点，会自己按配速重判主课段。
    */
   test('get_activity 声明分段角色来自设备 intensity', () => {
     const desc = configs.get('get_activity')!.description ?? '';
     expect(desc).toMatch(/intensity/);
     expect(desc).toMatch(/设备记录|来自设备/);
     expect(desc).toMatch(/不是配速推断|不是.*推断/);
-    expect(desc).toMatch(/约\s*73%/);
+    expect(desc).toMatch(/约\s*72%/);
   });
 
   test('get_activity 声明 active 只表示「在计时」不是主课', () => {
@@ -457,7 +457,7 @@ describe('分段角色必须声明「来自设备 intensity，不是配速推断
   test('get_activity_laps 声明 intensity 的映射与 active 陷阱', () => {
     const desc = configs.get('get_activity_laps')!.description ?? '';
     expect(desc).toMatch(/intensity/);
-    expect(desc).toMatch(/97\.5%/);
+    expect(desc).toMatch(/97\.7%/);
     // 第三十六类：不得写会随同步漂移的绝对分母（`3074/3153` 这类）
     expect(desc).not.toMatch(/\d{3,}\s*\/\s*\d{3,}/);
     expect(desc).toMatch(/warmup/);

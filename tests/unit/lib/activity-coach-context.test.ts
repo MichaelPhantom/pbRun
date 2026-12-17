@@ -296,7 +296,7 @@ describe('formatActivityContext', () => {
     expect(text).not.toContain('海拔修正');
     expect(text).not.toContain('等价平路');
     // 功率区间同样不外泄: 泳池/球类的「功率」不是跑步的功率, 且逐秒功率
-    // 在 107 条非跑步活动里 0/107 —— 若上游误传, 这里按 running 吞掉。
+    // 在 117 条非跑步活动里 0/117 —— 若上游误传, 这里按 running 吞掉。
     expect(text).not.toContain('功率区间');
     // 口径说明明确告知模型不要比配速
     expect(text).toContain('不比较配速/步频/跑力');

@@ -300,7 +300,7 @@ function performanceLines(insight: ActivityInsightResponse | null): string[] {
             .join(' '),
       );
     }
-    // 分段主功率区间: 只对跑步输出（逐秒功率 0/107 非跑步，且 W 与心率不是
+    // 分段主功率区间: 只对跑步输出（逐秒功率 0/117 非跑步，且 W 与心率不是
     // 同一套强度语义）。这是判断「间歇段功率是否真达到目标」的依据。
     if (running) {
       const powerSpread = lap.laps
@@ -331,7 +331,7 @@ function performanceLines(insight: ActivityInsightResponse | null): string[] {
   }
 
   // 功率区间: 与心率区间同一形状, 但分母是 FTP 而非 MAX_HR —— 必须把 FTP 一起
-  // 告诉模型, 否则「Z3 44%」无法换算成瓦数。非跑步逐秒功率 0/107, 即便上游误传
+  // 告诉模型, 否则「Z3 44%」无法换算成瓦数。非跑步逐秒功率 0/117, 即便上游误传
   // 也在此按 `running` 吞掉（球类的「功率」与跑步不是同一个量）。
   const powerZones = running ? (insight.powerZoneBreakdown ?? []).filter((z) => z.pct > 0) : [];
   if (powerZones.length > 0) {

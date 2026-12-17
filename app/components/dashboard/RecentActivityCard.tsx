@@ -52,7 +52,7 @@ export function RecentActivityCard({ activity }: { activity: Activity }) {
       </div>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         {/*
-          距离三态必须分开（真实库 97/354 条活动 `distance = 0`）：
+          距离三态必须分开（真实库 107/386 条活动 `distance = 0`）：
           - `null` → `--`（数据缺失，用户需要知道没同步到）
           - `0` → 不渲染（力量训练按组、爬楼按层、HIIT/跳绳按次，本来就没有
             距离语义；`formatDistance(0)` 会输出「0.00 km」，读起来像异常数据）
@@ -71,7 +71,7 @@ export function RecentActivityCard({ activity }: { activity: Activity }) {
           {!running && swimPace100 && ` · ${swimPace100}/100m`}
         </span>
         {/* 徽标走 `needsTypeBadge`（不能写 `!running`）：田径场/跑步机属于跑步口径，
-            旧条件会让这 13 条活动在首页卡片上完全没有类型标识。 */}
+            旧条件会让这 14 条活动在首页卡片上完全没有类型标识。 */}
         {needsTypeBadge(activity.activity_type) && (
           <span className="rounded-md bg-[var(--surface-2)] border border-[var(--border)] px-1.5 py-0.5 text-[10px] text-fg-secondary">
             {activityTypeLabel(activity.activity_type)}

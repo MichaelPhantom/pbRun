@@ -460,15 +460,15 @@ class GarminSync {
       }
     }
     // 力量训练负荷 (2026-11-07 新增): 旧实现只对跑步三类型派生 training_load,
-    // 于是 51 条力量课的 training_load 全为 NULL —— 每周 2 次力量课对 ACWR/CTL/TSB
+    // 于是 61 条力量课的 training_load 全为 NULL —— 每周 2 次力量课对 ACWR/CTL/TSB
     // 的贡献恒为 0, 是教练视角的盲区。
     //
-    // 不能复用上面的 HR-TRIMP: 力量心率响应滞后且峰值低 (真实库 51 条平均心率
-    // 73–129), 套 Z1 系数 0.6 会让负荷趋近于零。改用按**训练效应**加权的专用口径
+    // 不能复用上面的 HR-TRIMP: 力量心率响应滞后且峰值低 (真实库 61 条平均心率
+    // 68–129), 套 Z1 系数 0.6 会让负荷趋近于零。改用按**训练效应**加权的专用口径
     // (见 app/lib/strength.ts 的论证)。JS 镜像与本实现的一致性由
     // tests/unit/lib/strength-sync-parity.test.ts 守护。
     // 时间基数 = 计时器时间优先 (与配速/TSS 同一纪律; 力量课的 moving_time
-    // 真实库 51/51 有值且与 duration 同值)
+    // 真实库 61/61 有值且与 duration 同值)
     const strengthBaseSec =
       activityData.moving_time != null && activityData.moving_time > 0
         ? activityData.moving_time

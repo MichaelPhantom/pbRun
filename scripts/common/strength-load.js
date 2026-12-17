@@ -5,7 +5,7 @@
  *
  * `scripts/garmin/sync.js` 是纯 Node CJS 脚本（不经 tsc/Next 构建），无法直接
  * `require('../app/lib/strength.ts')`。但同步时必须给力量课写 `training_load`，
- * 否则新同步的力量训练又会落回「零负荷」的老坑（51 条历史数据就是这么来的）。
+ * 否则新同步的力量训练又会落回「零负荷」的老坑（61 条历史数据就是这么来的）。
  *
  * ## 防漂移纪律
  *

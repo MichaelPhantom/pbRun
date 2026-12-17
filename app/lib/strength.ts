@@ -3,11 +3,11 @@
  *
  * ## 为什么需要这个模块
  *
- * `activities` 表混存跑步与力量训练（生产库 51 条 `strength_training`）。现有的
+ * `activities` 表混存跑步与力量训练（生产库 61 条 `strength_training`）。现有的
  * 两套口径是：
  *
  *  1. **表现分析口径（只取跑步）**：配速/VDOT/心率区间/个人纪录 —— 力量训练没有
- *     距离语义，混入会把均配速从 369 s/km 拉到 989 s/km（`db.ts` 有实测记录）；
+ *     距离语义，混入会把均配速从 369 s/km 拉到 989 s/km（2026-10-27 审计实测，`db.ts` 有记录）；
  *  2. **活动日志口径（全类型）**：列表/月度汇总 —— 用户要在列表里看到所有运动。
  *
  * 力量训练此前只落在第 2 套口径里：**收录了但零分析语义**。它不进训练负荷
@@ -23,12 +23,12 @@
  * | 想拿 | 可得性 | 依据 |
  * |---|---|---|
  * | 动作名（深蹲/卧推） | ❌ | FIT 里没有 `set` 消息；Garmin 只在云端 `exerciseSets` 提供 |
- * | 重量 / 次数 | ❌ | 同上（51 条本地 FIT 实测：`set`/`exercise_title` 消息数为 0） |
- * | 训练计划名 | ✅ 49/51 | `activities.workout_name`（如「全身循环1」「核心稳定性4」） |
- * | 组结构（active/rest 交替） | ✅ 49/51 | `activities.workout_steps` JSON（每步 `duration_sec` + `intensity`） |
- * | 时长 / 平均心率 / 卡路里 | ✅ 51/51 | 平铺列 |
- * | 训练效应 (TE) | ✅ 51/51 | `total_training_effect` / `total_anaerobic_training_effect` |
- * | 官方恢复建议 | ✅ 51/51 | `recovery_time`（**分钟**） |
+ * | 重量 / 次数 | ❌ | 同上（61 条本地 FIT 实测：`set`/`exercise_title` 消息数为 0） |
+ * | 训练计划名 | ✅ 59/61 | `activities.workout_name`（如「全身循环1」「核心稳定性4」） |
+ * | 组结构（active/rest 交替） | ✅ 59/61 | `activities.workout_steps` JSON（每步 `duration_sec` + `intensity`） |
+ * | 时长 / 平均心率 / 卡路里 | ✅ 61/61 | 平铺列 |
+ * | 训练效应 (TE) | ✅ 61/61 | `total_training_effect` / `total_anaerobic_training_effect` |
+ * | 官方恢复建议 | ✅ 61/61 | `recovery_time`（**分钟**） |
  *
  * 因此本模块**不输出**「组数 × 重量」这类容量指标 —— 那需要云端数据，硬造就是假数据。
  * 输出的是「训练计划名 + 有效组数 + 工作/休息时长比 + 强度域」这套**真实可推导**的画像。
@@ -96,8 +96,8 @@ export interface StrengthProfile {
 /**
  * 训练效应 → 强度域。
  *
- * 为什么用 TE 而不是只看心率：力量训练的心率响应滞后且峰值低（真实库 51 条
- * 平均心率 73–129、均值 ~100），单看平均心率会把「高强度力量循环」误判为轻松。
+ * 为什么用 TE 而不是只看心率：力量训练的心率响应滞后且峰值低（真实库 61 条
+ * 平均心率 68–129、均值 99.8），单看平均心率会把「高强度力量循环」误判为轻松。
  * Garmin 的 `total_training_effect`（0–5）是对整课的生理刺激评估，与心率互补。
  *
  * 阈值取 Garmin 官方语义（TE <2 = 维持/恢复，2–3 = 提升，3–4 = 显著提升，≥4 = 过度）：
@@ -220,7 +220,7 @@ export interface StrengthProfileInput {
  * 从一条力量训练记录构建画像。**纯函数**，无 I/O。
  *
  * 计划名回落顺序：`workout_name` → 活动 `name` → null。两者都是用户可读的训练
- * 计划标识（真实库 49/51 有 `workout_name`，且与 `name` 一致）。
+ * 计划标识（真实库 59/61 有 `workout_name`；其中 52 条与 `name` 一致）。
  */
 export function buildStrengthProfile(input: StrengthProfileInput): StrengthProfile {
   const steps = parseWorkoutSteps(input.workout_steps);
@@ -288,7 +288,7 @@ export function buildStrengthProfile(input: StrengthProfileInput): StrengthProfi
  * ## 为什么不能直接复用跑步的 HR-TRIMP
  *
  * `vdot-calculator.calculateTrainingLoad` = `时长(h) × 100 × HR 区间系数`。它对
- * 跑步的「时长 × 强度」是对的，但对力量训练系统性**低估**：真实库 51 条力量课
+ * 跑步的「时长 × 强度」是对的，但对力量训练系统性**低估**：真实库 61 条力量课
  * 平均心率 100（多在 Z1/Z2），而同样 32 分钟的力量课对肌肉/神经的刺激远高于
  * Z1 系数 0.6 所代表的「轻松跑」。直接套用会让力量课负荷趋近于零，等于没接。
  *
@@ -538,8 +538,8 @@ export interface StrengthLoadPoint {
  * | 字段 | 规则 | 理由 |
  * |---|---|---|
  * | `load` | **相加** | 力量训练也是负荷，ACWR/CTL/TSB 必须看见它 |
- * | `distance` | 只取跑步 | 力量训练无距离语义（真实库 51/51 为 0） |
- * | `duration` | **只取跑步** | 该字段喂「当月均配速」（Σduration/Σdistance），混入力量时长会把配速拖慢（实测 369 → 989 s/km 的量级） |
+ * | `distance` | 只取跑步 | 力量训练无距离语义（真实库 61/61 为 0） |
+ * | `duration` | **只取跑步** | 该字段喂「当月均配速」（Σduration/Σdistance），混入力量时长会把配速拖慢（2026-10-27 审计实测 369 → 989 s/km 的量级） |
  * | `runs` | 只取跑步 | 「跑步次数」标签语义；力量课不该被算作跑步 |
  *
  * 只有力量、没有跑步的日子会**保留**（`distance`/`duration`/`runs` 为 0），否则该天

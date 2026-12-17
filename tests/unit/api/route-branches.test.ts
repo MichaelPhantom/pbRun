@@ -291,7 +291,7 @@ describe('/api/activities', () => {
    * 前端两个端点由同一套筛选状态驱动（月度汇总 + 展开月份的卡片），若只有 months
    * 认得 `all`、activities 把字面量 `all` 当类型值去查，用户选「所有类型」后
    * 月份列表正常、展开的卡片却全部消失（`activity_type = 'all'` 匹配 0 行）。
-   * 生产库实证：`activity_type = 'all'` 命中 0 条，而全库 353 条。
+   * 生产库实证：`activity_type = 'all'` 命中 0 条，而全库 386 条。
    *
    * 归一实现在 `db.normalizeTypeFilter`（单一来源），route 只负责透传原始值 ——
    * 因此这里断言的是「原值透传」，归一效果由 db 层测试覆盖。

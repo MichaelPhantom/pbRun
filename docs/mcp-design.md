@@ -149,9 +149,9 @@ output: {
 
 ## 3.3 力量训练工具 (2 个, 2026-11 新增)
 
-> **背景**：生产库 51 条 `strength_training` 此前「收录了但零分析语义」——不进训练负荷、
+> **背景**：生产库 61 条 `strength_training` 此前「收录了但零分析语义」——不进训练负荷、
 > 没有结构化画像。`sync.js` 的 `calculateTrainingLoad` 派生分支只对跑步三类型开放，
-> 于是 51 条力量课的 `training_load` 全为 NULL，每周 2 次力量课对 ACWR/CTL/TSB 的
+> 于是 61 条力量课的 `training_load` 全为 NULL，每周 2 次力量课对 ACWR/CTL/TSB 的
 > 贡献恒为 0。这是教练视角的盲区：身体不区分负荷来源。
 
 | Tool | db.ts 函数 | 参数 | 输出 | 说明 |
@@ -164,12 +164,12 @@ output: {
 | 想拿 | 可得性 | 依据 |
 |---|---|---|
 | 动作名（深蹲/卧推） | ❌ | FIT 里没有 `set` 消息；Garmin 只在云端 `exerciseSets` 提供 |
-| 重量 / 次数 | ❌ | 同上（51 条本地 FIT 实测 `set`/`exercise_title` 消息数为 0） |
-| 训练计划名 | ✅ 49/51 | `activities.workout_name`（如「全身循环1」「核心稳定性1」） |
-| 组结构（active/rest 交替） | ✅ 49/51 | `activities.workout_steps` JSON（每步 `duration_sec` + `intensity`） |
-| 时长 / 平均心率 / 卡路里 | ✅ 51/51 | 平铺列 |
-| 训练效应 (TE) | ✅ 51/51 | `total_training_effect` / `total_anaerobic_training_effect` |
-| 官方恢复建议 | ✅ 51/51 | `recovery_time`（**分钟**） |
+| 重量 / 次数 | ❌ | 同上（61 条本地 FIT 实测 `set`/`exercise_title` 消息数为 0） |
+| 训练计划名 | ✅ 59/61 | `activities.workout_name`（如「全身循环1」「核心稳定性1」） |
+| 组结构（active/rest 交替） | ✅ 59/61 | `activities.workout_steps` JSON（每步 `duration_sec` + `intensity`） |
+| 时长 / 平均心率 / 卡路里 | ✅ 61/61 | 平铺列 |
+| 训练效应 (TE) | ✅ 61/61 | `total_training_effect` / `total_anaerobic_training_effect` |
+| 官方恢复建议 | ✅ 61/61 | `recovery_time`（**分钟**） |
 
 两个工具**不返回**「组数 × 重量」这类容量字段 —— 硬造就是假数据。输出的是
 「计划名 + 有效组数 + 工作/休息时长比 + 强度域」这套真实可推导的画像。
@@ -181,8 +181,8 @@ output: {
 
 - **强度域判定**：TE ≥3.5 high / ≥2.5 tempo / ≥1.5 base / >0 recovery；TE 缺失回退心率
   <100 recovery、<130 base、否则 tempo。
-- **不复用跑步 HR-TRIMP 的理由**：力量心率响应滞后且峰值低（真实库 51 条平均心率
-  73–129），套 Z1 系数 0.6 会让负荷趋近于零。
+- **不复用跑步 HR-TRIMP 的理由**：力量心率响应滞后且峰值低（真实库 61 条平均心率
+  68–129），套 Z1 系数 0.6 会让负荷趋近于零。
 - **量纲**：与库内跑步 `training_load` 同量纲，但**不是** Garmin 官方
   `training_load_peak`（后者与库内值比值 1.2–2.6 倍浮动、不可换算）。
 
@@ -191,8 +191,8 @@ output: {
 | 字段 | 规则 | 理由 |
 |---|---|---|
 | `load` | **相加** | 力量训练也是负荷，ACWR/CTL/TSB 必须看见它 |
-| `distance` | 只取跑步 | 力量训练无距离语义（真实库 51/51 为 0） |
-| `duration` | **只取跑步** | 该字段喂「当月均配速」（Σduration/Σdistance），混入力量时长会把配速拖慢（实测 369 → 989 s/km 量级） |
+| `distance` | 只取跑步 | 力量训练无距离语义（真实库 61/61 为 0） |
+| `duration` | **只取跑步** | 该字段喂「当月均配速」（Σduration/Σdistance），混入力量时长会把配速拖慢（2026-10-27 审计实测 369 → 989 s/km 量级） |
 | `runs` | 只取跑步 | 「跑步次数」标签语义；力量课不该被算作跑步 |
 
 真实库验证：近 28 天 ACWR 1.40 → 1.32（慢性 227.25 → 242.25），而

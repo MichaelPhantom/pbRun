@@ -87,12 +87,13 @@ describe('buildAnalysisMessages', () => {
   });
 
   /**
-   * 恢复时间 / 训练收益：Garmin 官方字段，真实库 **354/354** 全有值
-   * （recovery_time 0–5020 分钟、primary_benefit 8 类，含全部 107 条非跑步活动）。
+   * 恢复时间 / 训练收益：Garmin 官方字段，真实库 **386/386** 全有值
+   * （recovery_time 0–5020 分钟、primary_benefit 8 类，含全部 117 条非跑步活动）。
    *
    * SYSTEM_PROMPT §5 明确要求「本次后需要多少恢复时间？」—— 但数据块此前**从不**
    * 提供该字段，模型只能凭空估算。这是「prompt 承诺、数据缺席」的缺陷：不是模型
-   * 不会答，是它拿不到。Garmin VO2max（239/247）同理：只在跑步产出（非跑步 0/107）。
+   * 不会答，是它拿不到。Garmin VO2max（261/269）同理：基本只在跑步产出（非跑步仅
+   * 1 条室内骑行有值，且骑行 VO2max 与跑步 VO2max 不是同一个量，故仍按跑步门控）。
    */
   test('恢复时间 / 训练收益 / Garmin VO2max 进入数据块 (prompt 要求的字段必须有数据)', () => {
     const [, user] = buildAnalysisMessages(
@@ -110,7 +111,7 @@ describe('buildAnalysisMessages', () => {
     expect(user.content).toContain('建议恢复: 0分');
   });
 
-  test('Garmin VO2max 对非跑步整项不输出 (非跑步 0/107 从不产出)', () => {
+  test('Garmin VO2max 对非跑步整项不输出 (非跑步 0/117 从不产出)', () => {
     const [, user] = buildAnalysisMessages(
       fakeActivity({ activity_type: 'table_tennis', garmin_vo2max: 54.1, recovery_time: 66 }),
       [],
@@ -145,7 +146,7 @@ describe('buildAnalysisMessages', () => {
   /**
    * 零距离活动（力量训练/爬楼/HIIT/跳绳）不能写「距离: 0.00 km」。
    *
-   * 真实库 97/354 条活动 `distance = 0`，其中力量训练 51 条、爬楼 30 条 ——
+   * 真实库 107/386 条活动 `distance = 0`，其中力量训练 61 条、爬楼 30 条 ——
    * 这些运动**本来就没有距离语义**。写「0.00 km」会让模型按「几乎没动」解读，
    * 进而在复盘里说「本次训练量极低」，而实际是练了 1 小时的核心课。
    * 与 `/list` 卡片、仪表盘卡片、详情页概览同一纪律。
@@ -267,7 +268,8 @@ describe('buildAnalysisMessages', () => {
         average_pace: 1670,
         average_cadence: 32,
         vdot_value: null,
-        // 真实库 0/107 条非跑步活动有 training_load（写入口 sync.js 限定跑步类型），
+        // 真实库非跑步 117 条里只有力量 61 条有派生回填的 training_load，其余 56 条
+        // 全为 NULL（sync.js 的 runnableTypes2 只算跑步）—— 故用游泳夹具仍是 0 值，
         // 夹具必须同样为 null —— 否则「非跑步不输出训练负荷」这条永远不会被测到。
         training_load: null,
       }),
@@ -283,7 +285,7 @@ describe('buildAnalysisMessages', () => {
 
   /**
    * 非跑步活动的「功率 / 标准化功率 / 平均海拔 / 温度 / 训练负荷」在真实库
-   * **107/107 全部为空**（写入口限定跑步类型），旧 prompt 却整行输出 `--`，
+   * **117/117 全部为空**（写入口限定跑步类型），旧 prompt 却整行输出 `--`，
    * 同时 NON_RUNNING_SYSTEM_PROMPT 还要求模型「用训练负荷评估强度」并把负荷
    * 列为「所有运动都有的指标」—— prompt 与数据源直接矛盾，模型只能编或抱怨缺数据。
    */
@@ -373,7 +375,7 @@ describe('buildAnalysisMessages', () => {
   });
 
   test('跑步但有不满整段的收尾段 → 标题中性化为「分段明细」(不再谎称「每公里」)', () => {
-    // 真实库 247 条跑步活动里「每段都约 1 km」只有 1 条：几乎每次跑都有
+    // 真实库 269 条跑步活动里「每段都约 1 km」只有 1 条：几乎每次跑都有
     // `session_end` 残段（285 段里 275 段 < 950 m）。旧实现按运动类型写死
     // 「【每公里分段】」，在这些活动上就是假话。
     const laps = [
@@ -392,7 +394,7 @@ describe('buildAnalysisMessages', () => {
   test('跑步活动的分段仍用配速 + 步频 (口径未被非跑步分支破坏)', () => {
     const [, user] = buildAnalysisMessages(fakeActivity(), fakeLaps());
     expect(user.content).toContain('【每公里分段】');
-    // 分段功率: 真实库 2827/2827 条跑步 lap 都有 average_power。SYSTEM_PROMPT §6
+    // 分段功率: 真实库 3306/3306 条跑步 lap 都有 average_power。SYSTEM_PROMPT §6
     // 要求「功率 - 配速」交叉分析, 只有活动级平均功率时无法判断主课段是否真的
     // 比恢复段更用力。
     expect(user.content).toContain('0.0-1.0km 12:39 131bpm 188spm 241W');
@@ -416,7 +418,7 @@ describe('buildAnalysisMessages', () => {
     expect(user.content).not.toMatch(/(?<!平均)温度: 24\.3/);
   });
 
-  test('非跑步分段不输出功率 (真实库 0/255 非跑步 lap 有 average_power)', () => {
+  test('非跑步分段不输出功率 (真实库 0/120 非跑步 lap 有 average_power)', () => {
     const laps = [
       { activity_id: 1, lap_index: 0, distance: 500, duration: 620, average_pace: 1240, average_heart_rate: 130, average_cadence: 30, average_power: 120 },
     ] as ActivityLap[];
@@ -648,14 +650,14 @@ describe('buildAnalysisMessages', () => {
   });
 
   /**
-   * 类型名缺陷：真实库 348 条活动里 `sub_sport_type='通用'` 有 **269 条**
-   * （227 跑步 + 篮球 3 / 爬楼 30 / HIIT 3 / 跳绳 3 / 乒乓 2 / 羽毛球 1）。
+   * 类型名缺陷：真实库 386 条活动里 `sub_sport_type='通用'` 有 **297 条**
+   * （255 跑步 + 篮球 3 / 爬楼 30 / HIIT 3 / 跳绳 3 / 乒乓 2 / 羽毛球 1）。
    * 旧实现 `sub_sport_type || sport_type || label` 让它 truthy 胜出 —— AI 数据块
    * 对 77% 的活动输出「类型: 通用」。非跑步 prompt 的核心原则第 3 条要求
    * 「按运动专项解读：游泳看每 100m 配速、力量训练看组数、球类看间歇密度」，
    * 类型名失效时模型只能靠活动名称猜，猜错就整套框架都错位。
    */
-  test('类型名不得退化成「通用」(真实库 275/354 条 sub_sport_type=通用)', () => {
+  test('类型名不得退化成「通用」(真实库 297/386 条 sub_sport_type=通用)', () => {
     const cases: Array<[string, string, string, string]> = [
       // [activity_type, sub_sport_type, sport_type, 期望出现在数据块里的类型名]
       ['basketball', '通用', 'basketball', '类型: 篮球（非跑步）'],
@@ -699,7 +701,7 @@ describe('buildAnalysisMessages', () => {
    * 「配速看着像节奏跑」猜计划意图。
    *
    * 三层坑（都在 `app/lib/workout.ts` 里处理，这里断言最终呈现）：
-   *  1. 多步课表曾被解析器压成最后一步（120/120 受影响，60 条最后一步是冷身）；
+   *  1. 多步课表曾被解析器压成最后一步（133/133 受影响，70 条最后一步是冷身）；
    *  2. `duration_sec` 旧格式是 FIT 原始毫秒（2400000 vs 实际 2404 秒）；
    *  3. 目标配速旧格式是 mm/s（2944/3361），不是秒/公里。
    */
@@ -1029,14 +1031,14 @@ describe('游泳划频', () => {
  *
  * | 字段 | 真实库覆盖 | 语义 |
  * |------|-----------|------|
- * | `workout_feel` | **252/354** | 主观感受 0/25/50/75/100 |
- * | `workout_rpe` | **252/354** | 主观用力 1–10（Borg CR10） |
- * | `est_sweat_loss` | **350/354** | 估计出汗量（ml，设备估算） |
+ * | `workout_feel` | **274/386** | 主观感受 0/25/50/75/100 |
+ * | `workout_rpe` | **274/386** | 主观用力 1–10（Borg CR10） |
+ * | `est_sweat_loss` | **382/386** | 估计出汗量（ml，设备估算） |
  * | `pool_length` / `num_active_lengths` | **4/4**（游泳） | SWOLF 的两个输入 |
  *
  * 它们是「体感 vs 数据」对比的唯一来源 —— 客观指标说「这课很轻」，用户标了
  * RPE 9，才是真正需要解释的信号。实测 `r(feel, rpe) = −0.856`，且 feel 各档
- * 的 RPE 均值严格单调（8.1 / 5.9 / 3.8 / 2.4 / 1.4），说明是真实用户输入。
+ * 的 RPE 均值严格单调（8.1 / 6.0 / 3.7 / 2.4 / 1.3），说明是真实用户输入。
  */
 describe('buildAnalysisMessages — 主观感受与出汗量', () => {
   test('feel / rpe 都输出中文档位而不是裸数字', () => {
@@ -1079,7 +1081,7 @@ describe('buildAnalysisMessages — 主观感受与出汗量', () => {
     expect(user.content).not.toContain('体感偏离');
   });
 
-  test('出汗量带「约」+ 速率 + 上限说明（350/354）', () => {
+  test('出汗量带「约」+ 速率 + 上限说明（382/386）', () => {
     const [, user] = buildAnalysisMessages(
       fakeActivity({ est_sweat_loss: 1794, moving_time: 6588 }),
       [],
@@ -1215,7 +1217,7 @@ describe('buildAnalysisMessages — 游泳 SWOLF', () => {
  *
  * | 类型 | 反证 |
  * |------|------|
- * | 力量 | `r(cyc, 时长) = −0.118`（n=51）；同模板「核心稳定性4」15.2min→51、28.1min→40 |
+ * | 力量 | `r(cyc, 时长) = +0.080`（n=61）；同模板「核心稳定性4」15.2min→51、28.1min→40 |
  * | 室内有氧 | 同名「5 分钟平板支撑挑战」出现 5 / 19 / 66 / 474 |
  *
  * 现在只输出两条判据都满足的类型（结构自证 `Σlap==session` + 独立锚点）。
@@ -1269,7 +1271,7 @@ describe('buildAnalysisMessages — total_cycles 语义白名单', () => {
   });
 
   test('力量课分段不输出「N划」（旧实现 !running 兜底会给力量课写划水次数）', () => {
-    // 力量课真实库 0/51 有 lap，但即便有也不该标成「划」
+    // 力量课真实库 0/61 有 lap，但即便有也不该标成「划」
     const laps = [
       { activity_id: 1, lap_index: 0, distance: 0, duration: 600, total_cycles: 40 },
       { activity_id: 1, lap_index: 1, distance: 0, duration: 600, total_cycles: 50 },
@@ -1351,8 +1353,8 @@ describe('buildAnalysisMessages — total_cycles 语义白名单', () => {
  * 第十二类缺陷：分段**训练角色**来自设备（FIT lap `intensity`），不是配速推断。
  *
  * 设备在 lap 里记录了每段意图（warmup / interval / recovery / rest / cooldown），
- * 覆盖真实库 **3058/3137（97.5%）**。旧实现从不读它，AI 数据块只给配速序列 ——
- * 模型只能自己猜「哪几段是主课」，而配速推断与设备值仅 **73.2% 一致**（747/1021 段）。
+ * 覆盖真实库 **3347/3426（97.7%）**。旧实现从不读它，AI 数据块只给配速序列 ——
+ * 模型只能自己猜「哪几段是主课」，而配速推断与设备值仅**约 72% 一致**（1055 段里 293 段判错）。
  *
  * 间歇课复盘的核心问题正是「主课段执行得怎么样、恢复段够不够」，角色必须显式给出。
  */

@@ -82,7 +82,7 @@ node scripts/garmin/wellness-cdp.js --days 7 --dry-run --json
 
 ### 本机（u2）实际生效的渠道
 
-生产库（`app/data/activities.db`，353 条 / 2025-11-05 ~ 2026-11-05）当前**只由 Garmin 国区 `local` 源写入**，链路是 cft/garmin 的 `sync_cn_daily.sh`：
+生产库（`app/data/activities.db`，386 条 / 2025-11-05 ~ 2026-12-16）当前**只由 Garmin 国区 `local` 源写入**，链路是 cft/garmin 的 `sync_cn_daily.sh`：
 
 ```
 cron (30 8,13,22 * * *)
@@ -402,7 +402,7 @@ CREATE TABLE activities (
   distance REAL NOT NULL,                 -- 距离 (公里, 注意不是米)
   duration INTEGER NOT NULL,              -- 经过时间 = FIT total_elapsed_time (含暂停)
   moving_time INTEGER NOT NULL,           -- 计时器时间 = FIT total_timer_time (0 = 缺失)
-  elapsed_time INTEGER NOT NULL,          -- 与 duration 同值 (383/383), 见 §时间基数
+  elapsed_time INTEGER NOT NULL,          -- 与 duration 同值 (386/386), 见 §时间基数
   average_pace REAL,                      -- 配速 (秒/公里), 时间基数 = moving_time
   average_speed REAL,                     -- 速度 (公里/小时), 与 average_pace 严格互为倒数
   average_heart_rate INTEGER,
@@ -443,9 +443,9 @@ CREATE TABLE activities (
 > **区间口径** (2026-10-27 修复): `activities.time_in_hr_zone` 存**本地 5 区模型**
 > （`app/lib/hr-zones.ts`：Z1<70% / Z2<80% / Z3<87% / Z4<93% / Z5≥93% × `MAX_HR`）
 > 的各区间秒数，JSON 数组长度恒为 5，由 `activity_records` 的**逐秒心率**推导，
-> 覆盖全部活动（真实库 383/383）。设备原始 `time_in_zone` 数组另存
+> 覆盖全部活动（真实库 386/386）。设备原始 `time_in_zone` 数组另存
 > `device_time_in_hr_zone` 仅供追溯 —— 它当时只有 140/348 条有值（现由 `fit-parser`
-> 逐 session 写入，已覆盖 383/383，但**覆盖变全不等于可用**），且生产库实测 **23 套原始方案**（归一后 7 套）
+> 逐 session 写入，已覆盖 386/386，但**覆盖变全不等于可用**），且生产库实测 **23 套原始方案**（归一后 7 套）
 > 不同边界方案，按索引跨活动相加没有物理含义。历史活动用 `npm run backfill:hr-zones`
 > 回填（幂等，备份 DB）。写入侧口径由 `scripts/common/hr-zones.js`（TS 的 CJS 镜像，
 > parity 测试守护）与 `fit-parser.js` 共同保证。
@@ -453,16 +453,16 @@ CREATE TABLE activities (
 > **功率区间同一口径**：`activities.time_in_power_zone` 存**本地 5 区 %FTP 模型**
 > （`app/lib/power-zones.ts`：Z1<65% / Z2<80% / Z3<90% / Z4<100% / Z5≥100%）的各区间
 > 秒数，JSON 数组长度恒为 5，由 `activity_records` 的**逐秒功率**推导，覆盖真实库
-> **267/267** 条有功率的活动。设备原始数组另存 `device_time_in_power_zone` 仅供追溯 ——
-> 它只有 59/383 条有值（只有带功率计的活动才写），且是**绝对瓦数**上限（实测 18 套原始方案随 FTP 变化），按索引跨活动
-> 相加没有物理含义。归一后 267/267 只有一套 `65/80/90/100/115 %FTP`，app 的 5 区取前
+> **269/269** 条有功率的活动。设备原始数组另存 `device_time_in_power_zone` 仅供追溯 ——
+> 它只有 61/386 条有值（只有带功率计的活动才写），且是**绝对瓦数**上限（实测 18 套原始方案随 FTP 变化），按索引跨活动
+> 相加没有物理含义。归一后 269/269 只有一套 `65/80/90/100/115 %FTP`，app 的 5 区取前
 > 4 个边界，把设备 Z5(100–115%) 与 Z6(>115%) 合并进 Z5。历史活动用
 > `npm run backfill:power-zones` 回填（幂等；**先 `ALTER` 再迁移再重算**，否则 53 条设备
 > 原始数组会被重算直接覆盖）。写入侧口径由 `scripts/common/power-zones.js`（TS 的 CJS
 > 镜像，parity 测试守护）与 `fit-parser.js` 共同保证。
 >
 > **课表列** (`workout_name` / `workout_steps`): `workout_steps` 是 FIT `workout_step`
-> 消息的 JSON 数组，**多步课表不会被截断**（真实库 132/319 条 > 1 步，最多 20 步）。
+> 消息的 JSON 数组，**多步课表不会被截断**（真实库 133/321 条 > 1 步，最多 20 步）。
 > 单位按 FIT SDK 定义归一后落库：`duration_sec` 是**秒**（FIT 源 `duration_value` 是毫秒，
 > `duration_type='time'`）、`distance_m` 是**米**（源是厘米）、`target_pace_sec_per_km`
 > 是**秒/公里**（源 `custom_target_value_*` 是 mm/s，`target_type='speed'`）。
@@ -524,9 +524,9 @@ CREATE TABLE activities (
 
 | 列 | FIT 来源 | 含义 | 真实库 |
 | --- | --- | --- | --- |
-| `moving_time` | `total_timer_time` | **计时器时间**（暂停时停表） | 383/383 有值；活动级 NOT NULL（0 = 缺失） |
-| `duration` | `total_elapsed_time` | **经过时间**（含暂停，墙钟跨度） | 383/383 有值 |
-| `elapsed_time` | 同 `total_elapsed_time` | 与 `duration` **同值**（383/383） | 内部记账用 |
+| `moving_time` | `total_timer_time` | **计时器时间**（暂停时停表） | 386/386 有值；活动级 NOT NULL（0 = 缺失） |
+| `duration` | `total_elapsed_time` | **经过时间**（含暂停，墙钟跨度） | 386/386 有值 |
+| `elapsed_time` | 同 `total_elapsed_time` | 与 `duration` **同值**（386/386） | 内部记账用 |
 
 **配速 / 速度 / 所有时长聚合的时间基数 = `moving_time`**：
 
@@ -550,7 +550,7 @@ CREATE TABLE activities (
 > ```
 > 生产实测变更活动 **93** 行、lap **162** 行；回填后跑步活动配速×距离与 `moving_time`
 > 最大偏差 **0.0000%**，跑步 lap 的 `average_pace` 与 `average_moving_pace` 逐条相等
-> （现在全库 3290/3292）。幂等：重复运行 `变更 0`；失败退出码 1。
+> （现在全库 3316/3316）。幂等：重复运行 `变更 0`；失败退出码 1。
 
 #### laps 表
 
@@ -595,11 +595,11 @@ CREATE TABLE activity_laps (
   average_temperature REAL,
   total_cycles INTEGER,               -- 总计数: 游泳=本段划水/跳绳=本段跳跃/爬楼=本段步数
   intensity TEXT,                     -- 设备记录的分段角色: warmup/interval/recovery/rest/cooldown/active
-                                      --   覆盖 3323/3402 (97.7%); active 只表示「在计时」, 不是主课
+                                      --   覆盖 3347/3426 (97.7%); active 只表示「在计时」, 不是主课
   swim_stroke TEXT,                   -- 泳姿: freestyle/backstroke/breaststroke/butterfly/drill/mixed/im
-                                      --   **session 级恒 255(无效), 只有 lap 级有真实值** (35/3402)
+                                      --   **session 级恒 255(无效), 只有 lap 级有真实值** (35/3426)
                                       --   mixed = 这一段混合了多种泳姿(真实取值), 不是「未知」
-  -- 以下 10 列真实库 0/3402 全 NULL (设备不写或 profile 无对应字段, 见
+  -- 以下 10 列真实库 0/3426 全 NULL (设备不写或 profile 无对应字段, 见
   -- docs/features.md §4.3.1)。保留在 schema 里是为了「列集合 = 代码声明」的一致性,
   -- 不是在等实现:
   --   average_pace_gap, best_pace, average_power_to_weight, max_power_to_weight,
@@ -762,7 +762,7 @@ node scripts/sync-garmin.js --all-types
 ```
 
 `scripts/garmin/sync-cn.sh` 的两种模式（CDP 直连 / 本地 FIT 导入）**都带 `--all-types`**，
-因此国区自部署的生产库里是全类型活动（实测 348 条：跑步 241、力量训练 51、爬楼 30、
+因此国区自部署的生产库里是全类型活动（实测 386 条：跑步 269、力量训练 61、爬楼 30、
 室内有氧 9、游泳 4、篮球 3、跳绳 3、HIIT 3、乒乓 2、羽毛球 1、室内骑行 1）。
 
 > 无心率的活动会被跳过（`no_heart_rate`）：VDOT / 训练负荷 / 心率区间都依赖心率，
@@ -779,9 +779,9 @@ node scripts/sync-garmin.js --all-types
 非跑步活动**仍保留**自己的分段/心率区间/个人指标（例如泳池游泳有 28 个 lap、
 3 个心率区间），只是不参与配速排名与跑力统计。
 
-**为什么必须分开**（真实库实测）：若把全类型混进表现分析，`/stats` 平均配速会从
-369 s/km 变成 989 s/km（16:29/km），心率 Z1 总时长从 698 s 变成 91221 s
-（AI 会被告知「轻松跑占比 66%」，实际 4%），跑姿步频下限从 100 掉到 8。
+**为什么必须分开**（2026-10-27 审计实测；当前库量级同向）：若把全类型混进表现分析，
+`/stats` 平均配速会从 369 s/km 变成 989 s/km（16:29/km），心率 Z1 总时长从 698 s
+变成 91221 s（AI 会被告知「轻松跑占比 66%」，实际 4%），跑姿步频下限从 100 掉到 8。
 明细与修复范围见 `CHANGELOG.md` 的「跨运动类型污染」条目。
 
 ---

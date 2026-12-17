@@ -122,7 +122,7 @@ describe('buildAnalysisMessages 的空值/坏数据兜底', () => {
     expect(content).toContain('VDOT: --');
     expect(content).toContain('名称: --');
     expect(content).not.toMatch(/undefined|NaN/);
-    // 垂直振幅比同样入 prompt: 真实库 241/241 条跑步活动都有值, 但此前
+    // 垂直振幅比同样入 prompt: 真实库 269/269 条跑步活动都有值, 但此前
     // UI 与 prompt 都没用它 —— 数据在库里却拿不到。
     expect(content).toContain('垂直振幅比: --');
   });
@@ -130,14 +130,14 @@ describe('buildAnalysisMessages 的空值/坏数据兜底', () => {
   /**
    * 「该活动没记录」与「数据源从不产出」是两种缺失, 处理方式必须不同。
    *
-   * 真实库实测 (348 条活动):
-   *   average_gct_balance        0/354   ← Garmin 需双传感器, 从不写入
-   *   training_stress_score      0/354   ← TSS 是 Connect 云端算的, 不在 FIT 里
-   *   intensity_factor           0/354
-   *   average_power_to_weight    0/354
-   *   avg_grade                  0/354
+   * 真实库实测 (386 条活动):
+   *   average_gct_balance        0/386   ← Garmin 需双传感器, 从不写入
+   *   training_stress_score      0/386   ← TSS 是 Connect 云端算的, 不在 FIT 里
+   *   intensity_factor           0/386
+   *   average_power_to_weight    0/386
+   *   avg_grade                  0/386
    * 而 average_vertical_oscillation / ground_contact_time / vertical_ratio 都是
-   * 247/247（跑步活动全有）。
+   * 269/269（跑步活动全有）。
    *
    * 前一类若仍写成 `TSS: --  IF: --`, 模型每轮都看到它们, 就会把篇幅花在
    * 「建议补齐 TSS/IF/功率计数据」——而这些字段没有任何写入方, 建议永远无法执行。
@@ -178,9 +178,9 @@ describe('buildAnalysisMessages 的空值/坏数据兜底', () => {
    * **可推算却从未推算** 缺陷族（2026-10-27）。
    *
    * `intensity_factor` / `training_stress_score` / `average_power_to_weight` 三列
-   * 真实库 **0/348** 有值（TSS/IF 是 Garmin Connect 云端算的，不写进 FIT），旧实现
-   * 因此按「数据源从不产出」整项略去 —— 但输入全都在：NP 247/247、
-   * `power_zone_boundaries[3]`=FTP 247/247、体重 247/247。结果是模型永远看不到
+   * 真实库 **0/386** 有值（TSS/IF 是 Garmin Connect 云端算的，不写进 FIT），旧实现
+   * 因此按「数据源从不产出」整项略去 —— 但输入全都在：NP 269/269、
+   * `power_zone_boundaries[3]`=FTP 269/269、体重 269/269。结果是模型永远看不到
    * 强度因子，只能靠配速猜强度，而 SYSTEM_PROMPT §5 明确要求「用训练负荷评估强度」。
    */
   test('显式 IF/TSS 列为空时，由 NP ÷ FTP 推算并输出', () => {
@@ -228,7 +228,7 @@ describe('buildAnalysisMessages 的空值/坏数据兜底', () => {
     expect(content).toMatch(/Garmin 官方负荷分/);
   });
 
-  test('非跑步活动不输出 FTP/IF/TSS（写入口限定跑步类型, 0/107）', () => {
+  test('非跑步活动不输出 FTP/IF/TSS（写入口限定跑步类型, 0/117）', () => {
     const [, user] = buildAnalysisMessages(
       {
         ...sparse,
@@ -259,7 +259,7 @@ describe('buildAnalysisMessages 的空值/坏数据兜底', () => {
     expect(content).not.toContain('TSS');
   });
 
-  test('最大步频进 prompt（真实库 241/241 有值, 此前零消费）', () => {
+  test('最大步频进 prompt（真实库 269/269 有值, 此前零消费）', () => {
     const [, user] = buildAnalysisMessages({ ...sparse, average_cadence: 180, max_cadence: 188 } as Activity, []);
     expect(user.content as string).toContain('最大步频: 188spm');
   });
@@ -267,7 +267,7 @@ describe('buildAnalysisMessages 的空值/坏数据兜底', () => {
   /**
    * 海拔净高差 vs 累计爬升 —— 两个语义不同的量，文案必须分开。
    *
-   * 真实库 **196/239** 条活动的净高差**小于**累计爬升（环形路线回到起点只有几十米，
+   * 真实库 **218/261** 条活动的净高差**小于**累计爬升（环形路线回到起点只有几十米，
    * 而累计爬升上百米）。若数据块只给「海拔 76m」而另给「累计爬升 194m」，
    * 模型会判定数据矛盾并要求核对设备。
    */
@@ -313,7 +313,7 @@ describe('buildAnalysisMessages 的空值/坏数据兜底', () => {
     expect(content).toContain('单向爬升');
   });
 
-  test('缺 max_altitude/min_altitude 时整行不输出 (239/354 有值)', () => {
+  test('缺 max_altitude/min_altitude 时整行不输出 (261/386 有值)', () => {
     const [, user] = buildAnalysisMessages({ ...sparse, avg_altitude: 300, total_ascent: 50 } as Activity, []);
     const content = user.content as string;
     expect(content).toContain('平均海拔: 300m');

@@ -81,7 +81,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
   // 游泳的配速语言是**秒/100m**（池长 25/50m），与全站其它运动的秒/公里不同量纲。
   // 判定走 `sport.isSwimmingType` 单一来源，与 AI 数据块、MCP 同源。
   const swimming = isSwimmingType(activity.activity_type);
-  // 类型名走 `activityTypeName`: 真实库 275/354 条活动 `sub_sport_type` 是「通用」,
+  // 类型名走 `activityTypeName`: 真实库 297/386 条活动 `sub_sport_type` 是「通用」,
   // 旧实现 `activityTypeLabel(activity_type)` 对篮球/爬楼/HIIT 已经正确, 但漏掉了
   // 「跑步（田径场）」这类**有价值的细节**; 而 AI 数据块此前用 `sub_sport_type` 优先
   // 反而让 77% 的活动显示「通用」。两处统一到同一函数。
@@ -95,11 +95,11 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
   const recovery = formatRecoveryTime(activity.recovery_time);
   // 功率强度（FTP / IF / TSS / W·kg⁻¹ / 瞬时峰值功率）全部由 `app/lib/power.ts` 推算。
   // 真实库 `intensity_factor` / `training_stress_score` / `average_power_to_weight`
-  // 三列 **0/354** 有值（TSS/IF 是 Garmin Connect 云端算的, 不写进 FIT），但输入齐全:
-  // NP 247/247、`power_zone_boundaries[3]`=FTP 247/247、体重 247/247。
+  // 三列 **0/386** 有值（TSS/IF 是 Garmin Connect 云端算的, 不写进 FIT），但输入齐全:
+  // NP 269/269、`power_zone_boundaries[3]`=FTP 269/269、体重 269/269。
   // 旧实现把这三项当成「设备从不产出」直接不展示 —— 用户与 AI 都看不到强度因子。
   const power = powerIntensity(activity);
-  // 海拔净高差（max-min）。注意**不是**累计爬升: 真实库 196/239 条活动的净高差
+  // 海拔净高差（max-min）。注意**不是**累计爬升: 真实库 218/261 条活动的净高差
   // 小于累计爬升（环形路线回到起点, 净高差只有几十米而累计爬升上百米）, 两者必须分开展示。
   const span = elevationSpan(activity);
   // 类型专属核心指标（楼层 / 总次数）。派生规则唯一来源 `app/lib/type-metrics.ts`
@@ -108,7 +108,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
   // 两条纪律由模块承担（调用方不需要知道）：
   //  ① 楼层**只对爬楼**派生 —— 山地跑的 300m 爬升是「爬了多少层楼的高度」，
   //     不是「爬了多少层楼」，同一算式在两种语义下结论不同；
-  //  ② `total_cycles` 只对语义已确认类型展示（力量 51 条都有值但语义未知）。
+  //  ② `total_cycles` 只对语义已确认类型展示（力量 61 条都有值但语义未知）。
   const typeMetrics = typeMetricsOf(activity);
   // 训练效果（TE）。唯一来源 `app/lib/training-effect.ts` —— 三处消费面
   // （`/list` 卡片 / 首页卡片 / 本页）共用，`TE = 0` 是有效值。
@@ -134,8 +134,8 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
   // 「混合泳姿」，但效率字段为 null（构成未知，给了就是编的）。
   const strokeGroups = swimming ? summarizeSwimStrokes(laps) : [];
   const hasAnyStroke = swimming && laps.some((l) => hasSwimStroke(l.swim_stroke));
-  // 主观感受 / RPE —— **唯一由用户主动输入**的数据（252/354）。所有类型都给：
-  // 力量课不弹窗（51/51 无值），但那是设备不采集，不是我们不该展示 —— 一旦有值
+  // 主观感受 / RPE —— **唯一由用户主动输入**的数据（274/386）。所有类型都给：
+  // 力量课不弹窗（61/61 无值），但那是设备不采集，不是我们不该展示 —— 一旦有值
   // 就必须显示。`feel = 0` 是有效值（14 条「感觉很差」），判空走 `!= null`。
   const feelText = feelLabel(activity.workout_feel);
   const rpeText = rpeLabel(activity.workout_rpe);
@@ -181,9 +181,9 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
   // 分段角色映射 (lap_index → 角色), 供「分段数据」表展示。
   //
   // 角色有**两个来源**（第十二类缺陷）：
-  //  - `device`：FIT lap `intensity`，设备记录的计划意图（覆盖 3074/3153 = 97.5%）。
+  //  - `device`：FIT lap `intensity`，设备记录的计划意图（覆盖 3347/3426 = 97.7%）。
   //    它在 `laps` 里就能直接读到，**不需要等 insight 请求**。
-  //  - `inferred`：`insight.lapAnalysis` 按配速/心率反推（实测与设备值仅 73.2% 一致）。
+  //  - `inferred`：`insight.lapAnalysis` 按配速/心率反推（实测与设备值仅约 72% 一致）。
   //
   // 旧实现只有后者，于是：① 角色列要等一次额外请求才出现；② 拿到的是**猜测**。
   // 现在设备值优先，`insight` 只作兜底。
@@ -204,7 +204,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
   //
   // `bestLapIndex` 是**存储键**（`activity_laps.lap_index`，0 基），不是展示序号。
   // 文案一律由 `app/lib/lap-label.ts` 派生 —— 旧实现写 `最快 K{bestLapIndex}`，
-  // 在 19/247 条活动上渲染出「K0」，在间歇课上渲染出与真实位置差 5 公里的
+  // 在 18/269 条活动上渲染出「K0」，在间歇课上渲染出与真实位置差 5 公里的
   // 「K11」（详见该模块头注释）。
   const serverBest = insight?.lapAnalysis;
   let bestLapIndex = -1;
@@ -229,8 +229,8 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
     ...(running
       ? [{ value: activity.vdot_value != null ? activity.vdot_value.toFixed(1) : '--', label: '即时跑力' }]
       : []),
-    // Garmin 官方 VO2max。真实库 241/249 条跑步活动有值，而本地推算的
-    // `vdot_value` 只有 156/249 —— **93 条「即时跑力」显示 `--`，其中 91 条
+    // Garmin 官方 VO2max。真实库 261/269 条跑步活动有值，而本地推算的
+    // `vdot_value` 只有 166/269 —— **103 条「即时跑力」显示 `--`，其中 101 条
     // 官方值就在库里**（另 2 条是跑步机，VDOT 与官方值都没有）。
     // 两者不能互算（见 coach-prompts 的「两个跑力不能互算」），
     // 标签必须写明「官方」而不是又一个「跑力」，否则用户会以为同一指标给了两个数。
@@ -273,7 +273,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
       : []),
     { value: durationMinutes > 0 ? (durationMinutes % 1 === 0 ? String(Math.round(durationMinutes)) : durationMinutes.toFixed(1)) : '--', unit: durationMinutes > 0 ? '分' : undefined, label: '时长' },
     { value: activity.average_heart_rate != null ? String(Math.round(activity.average_heart_rate)) : '--', unit: activity.average_heart_rate != null ? 'bpm' : undefined, label: '平均心率' },
-    // 最大心率。真实库 **354/354** 有值，此前只有 AI 数据块用、详情页从不展示 ——
+    // 最大心率。真实库 **386/386** 有值，此前只有 AI 数据块用、详情页从不展示 ——
     // 「平均 158 / 最高 176」是判断「这次有没有顶到极限」的唯一组合，只给平均值
     // 会让用户以为整堂课都是均速均强。与平均心率成对出现，不单独占一行。
     ...(activity.max_heart_rate != null
@@ -284,7 +284,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
     // 项目纪律（`docs/features.md` §「活动数据块的『缺失』分两类」）：
     // 「该运动不产出」→ 整项不输出；「该活动没测到」→ 保留标签 + `--`。
     // AI 数据块早就走 `fmtNumIf` + `statRow`（整项略去），详情页却无条件渲染 ——
-    // 真实库 354 条里 56 条（爬楼 30 / 室内有氧 9 / 游泳 4 / 篮球 3 / HIIT 3 /
+    // 真实库 386 条里 56 条（爬楼 30 / 室内有氧 9 / 游泳 4 / 篮球 3 / HIIT 3 /
     // 跳绳 3 / 乒乓 2 / 羽毛球 1 / 室内骑行 1）`training_load` 全为 NULL，
     // 它们永远挂着一个「-- 训练负荷」，用户会读成同步失败。
     //
@@ -294,7 +294,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
     ...(producesTrainingLoad(activity.activity_type)
       ? [{ value: activity.training_load != null ? activity.training_load.toFixed(1) : '--', label: '训练负荷' }]
       : []),
-    // 训练效果（TE）。真实库 **354/354** 有值（有氧 0–5.0，无氧 142/354 有值）。
+    // 训练效果（TE）。真实库 **386/386** 有值（有氧 0–5.0，无氧 158/386 > 0）。
     // 这是 Garmin 对整课生理刺激的官方评估，也是**非跑步唯一的强度量化手段** ——
     // 非跑步提示词明确要求「改用训练效果（TE）+ 心率区间分布 + 热量量化强度」，
     // 而详情页此前三项一个都不展示，模型说的数用户在页面上找不到出处。
@@ -307,17 +307,17 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
     ...(activity.total_anaerobic_training_effect != null && activity.total_anaerobic_training_effect > 0
       ? [{ value: activity.total_anaerobic_training_effect.toFixed(1), label: '无氧训练效果' }]
       : []),
-    // 热量。真实库 **354/354** 有值（含全部 107 条非跑步活动）。与训练效果同一理由：
+    // 热量。真实库 **386/386** 有值（含全部 117 条非跑步活动）。与训练效果同一理由：
     // 提示词让模型用它量化非跑步强度，页面上却看不到。
     ...(activity.calories != null
       ? [{ value: String(Math.round(activity.calories)), unit: 'kcal', label: '热量' }]
       : []),
     // 累计爬升。**必须与「累计下降」同口径按字段门控**（第十六类缺陷）。
     //
-    // 真实库 354 条里 `total_ascent` 与 `total_descent` 的 NULL 模式**完全一致**
-    // （both_null = 85、mismatch = 0）：室内运动（力量 51 / 室内有氧 9 / 跑步机 7 /
-    // 游泳 4 / HIIT 3 / 跳绳 3 / 室内骑行 1 / 乒乓 2 / 羽毛球 1）与 1 条无 GPS 的跑步
-    // 全都成对为空。旧实现给「累计爬升」无条件渲染 `--`、给「累计下降」按 `!= null`
+    // 真实库 386 条里 `total_ascent` 与 `total_descent` 的 NULL 模式**完全一致**
+    // （both_null = 95、mismatch = 0）：室内运动（力量 61 / 室内有氧 9 / 跑步机 8 /
+    // 游泳 4 / HIIT 3 / 跳绳 3 / 室内骑行 1 / 乒乓 2 / 羽毛球 1）全都成对为空 ——
+    // 恰好 95 条，没有一条路跑缺海拔。旧实现给「累计爬升」无条件渲染 `--`、给「累计下降」按 `!= null`
     // 门控 —— 同页同一对字段两种处理，于是 85 条活动页面上只剩一个孤零零的
     // 「-- 累计爬升」，读起来像同步失败。
     //
@@ -338,21 +338,21 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
     ...(typeMetrics.floors != null
       ? [{ value: String(typeMetrics.floors), unit: '层', label: '楼层（约）' }]
       : []),
-    // 累计下降。真实库 **269/354** 有值（跑步 239 + 爬楼 30）。只给「累计爬升」
+    // 累计下降。真实库 **291/386** 有值（跑步 261 + 爬楼 30）。只给「累计爬升」
     // 会漏掉下坡的离心负荷 —— 而离心收缩正是长下坡后延迟性酸痛（DOMS）的来源，
     // 也是「爬升 300m 但下降也是 300m（折返）」与「净爬升 300m（单向）」的分水岭。
     ...(activity.total_descent != null
       ? [{ value: String(Math.round(activity.total_descent)), unit: 'm', label: '累计下降' }]
       : []),
-    // 海拔净高差 (max - min)。真实库 239/354 条有值（跑步 239）, 三列
+    // 海拔净高差 (max - min)。真实库 261/386 条有值（跑步 261）, 三列
     // NULL 模式完全一致。此前只有 `avg_altitude` 被 AI 用过一次, `max_altitude` /
     // `min_altitude` **零消费** —— 「这趟起伏有多大」在 UI 与 prompt 里都不存在。
-    // 注意这是**净高差不是累计爬升**: 196/239 条活动净高差小于累计爬升（环形路线
+    // 注意这是**净高差不是累计爬升**: 218/261 条活动净高差小于累计爬升（环形路线
     // 回到起点只有几十米, 而累计爬升上百米）, 两者语义不同必须分开, 标签也不许互换。
     ...(span
       ? [{ value: String(span.spanM), unit: 'm', label: '海拔净高差' }]
       : []),
-    // 平均海拔。真实库 **239/354** 有值（跑步 239；非跑步 0/107 —— 室内/球类
+    // 平均海拔。真实库 **261/386** 有值（跑步 261；非跑步 0/117 —— 室内/球类
     // 没有 GPS 海拔）。AI 数据块早就输出「平均海拔」（`fmtNumIf(avg_altitude)`），
     // 但详情页只有注释提到它、从不渲染 —— 与「最大心率」同源的第四类缺陷。
     // 它是解读「同样配速为什么更累」的基准线：重庆城区 250–300m，昆明 1890m，
@@ -360,7 +360,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
     ...(activity.avg_altitude != null
       ? [{ value: String(Math.round(activity.avg_altitude)), unit: 'm', label: '平均海拔' }]
       : []),
-    // 平均温度。真实库 **232/354**（跑步 232；非跑步 0/107 —— 室内活动没有
+    // 平均温度。真实库 **254/386**（跑步 254；非跑步 0/117 —— 室内活动没有
     // 环境温度）。提示词明确要求「引用环境可比段中的温度差」，数据块也给了
     // 「温度: 24.0°C」，但详情页概览此前完全没有这一格 —— 用户在 AI 复盘里
     // 读到「24°C 下心率漂移偏高」，页面上找不到温度出处。
@@ -371,12 +371,12 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
       : []),
     // 总计数（`total_cycles`）—— 第十类缺陷 + 第十一类缺陷。
     //
-    // 第十类：FIT 里一直有（真实库 **350/354**），但解析器从不读取它，于是
+    // 第十类：FIT 里一直有（真实库 **382/386**），但解析器从不读取它，于是
     // 「游泳总划水次数」「跳绳总跳跃次数」在全站都不存在，而文档四处断言不可得。
     //
     // 第十一类：修好后按类型给标签，却留了 `: '总计数'` 兜底 —— 把**语义未确认**
     // 的数字当成确定值展示。真实库两处反证：
-    //   · 力量 `r(total_cycles, 时长) = −0.118`（n=51）；同模板「核心稳定性4」
+    //   · 力量 `r(total_cycles, 时长) = +0.080`（n=61）；同模板「核心稳定性4」
     //     15.2min → cyc 51、28.1min → cyc 40（时长翻倍反而更少）；
     //   · 室内有氧同名「5 分钟平板支撑挑战」出现 5 / 19 / 66 / 474。
     //
@@ -436,19 +436,19 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
           label: '泳姿',
         }]
       : []),
-    // 平均功率按字段存在性渲染: 真实库 247/247 条跑步活动都有功率, 107 条非跑步
-    // 活动全部为 NULL(0/107)。旧实现无条件渲染该格, 非跑步页会永远显示 '--' ——
+    // 平均功率按字段存在性渲染: 真实库 269/269 条跑步活动都有功率, 117 条非跑步
+    // 活动全部为 NULL(0/117)。旧实现无条件渲染该格, 非跑步页会永远显示 '--' ——
     // 与「隐藏配速整列而不是显示 --」是同一原则: 一个恒为空的数据格会让人
     // 以为数据缺失/同步失败, 而不是「这项运动没有功率」。
     ...(activity.average_power != null
       ? [{ value: String(Math.round(activity.average_power)), unit: 'W', label: '平均功率' }]
       : []),
-    // 功率体重比 / 强度因子 IF / TSS: 三项 DB 列 **0/354** 有值, 但全部可推算
+    // 功率体重比 / 强度因子 IF / TSS: 三项 DB 列 **0/386** 有值, 但全部可推算
     // （见 app/lib/power.ts 的实证）。旧实现按「设备从不产出」整项略去 —— 于是
     // 用户看不到「这次跑得多用力」，而 AI prompt §5 明确要求用训练负荷评估强度。
     //
     // **IF 与 TSS 必须连同它们的分子/分母一起给出**，否则无法自证：
-    // IF = NP ÷ FTP，TSS = 秒/3600 × IF² × 100。真实库 NP 247/247、FTP 247/247
+    // IF = NP ÷ FTP，TSS = 秒/3600 × IF² × 100。真实库 NP 269/269、FTP 269/269
     // 都有值，而页面上只显示 IF 0.82 —— 用户既看不到 NP 也看不到 FTP，
     // 「0.82 是怎么来的」无从核对（与「均配速必须能由总时长/总距离自证」同一纪律）。
     ...(power.ftpW != null
@@ -466,14 +466,14 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
     ...(power.trainingStressScore != null
       ? [{ value: String(power.trainingStressScore), label: 'TSS' }]
       : []),
-    // 瞬时峰值功率。`max_power` 真实库 247/247（跑步）有值, 但它是**逐秒瞬时峰值**:
+    // 瞬时峰值功率。`max_power` 真实库 269/269（跑步）有值, 但它是**逐秒瞬时峰值**:
     // 548397123 平均 306W、峰值 3866W（12.6 倍）, 67kg 体重即 57.7 W/kg —— 世界级
     // 场地车手冲刺也只有 20–25 W/kg, 该值是传感器尖峰。`peakPower` 已过滤 >3 倍
-    // 均值的脏数据（8/247 条被剔除）, 标签必须带「瞬时」, 与 `max_speed` 同一纪律。
+    // 均值的脏数据（8/269 条被剔除）, 标签必须带「瞬时」, 与 `max_speed` 同一纪律。
     ...(power.peakPowerW != null
       ? [{ value: String(power.peakPowerW), unit: 'W', label: '瞬时峰值功率' }]
       : []),
-    // 瞬时最大速度。真实库 49/354 有值（跑步 39、游泳 4、球类 6），
+    // 瞬时最大速度。真实库 71/386 有值（跑步 61、游泳 4、球类 6），
     // AI 数据块早就输出「最大速度: 28.8 km/h（设备瞬时峰值, 不代表持续能力）」，
     // 详情页此前**零展示** —— 第四类缺陷。
     // 只对跑步渲染：游泳/球类的 `max_speed` 是「划水/挥拍瞬间位移」，比值可达
@@ -482,7 +482,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
     ...(running && activity.max_speed != null
       ? [{ value: activity.max_speed.toFixed(1), unit: 'km/h', label: '瞬时最大速度' }]
       : []),
-    // 恢复时间 / 训练收益: Garmin 官方字段, 真实库 354/354 全有值（含全部 107 条
+    // 恢复时间 / 训练收益: Garmin 官方字段, 真实库 386/386 全有值（含全部 117 条
     // 非跑步活动 —— 力量训练/爬楼同样有官方恢复建议）。此前库里有值、AI prompt
     // 也明确要求回答「本次后需要多少恢复时间」, 但 UI 与 prompt 都没拿到。
     // 单位按量级切换 (分/小时/天): 真实库分布 0 分钟 13 条、1–59 分 3 条、
@@ -491,17 +491,17 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
     ...(recovery
       ? [{ value: recovery.value, unit: recovery.unit, label: '建议恢复' }]
       : []),
-    // 训练收益。真实库 **354/354** 有值（8 类：有氧效率 140 / 通用 64 / 有氧阈值 58 /
-    // VO2max 29 / 有氧基础 24 / 无氧爆发力 16 / 有氧高负荷 14 / 无氧耐力 9）。
+    // 训练收益。真实库 **386/386** 有值（8 类：有氧效率 159 / 通用 66 / 有氧阈值 59 /
+    // VO2max 34 / 有氧基础 24 / 无氧爆发力 16 / 有氧高负荷 15 / 无氧耐力 13）。
     // 这是 Garmin 对「这次练到了什么」的官方结论，比任何派生指标都直接；
     // AI 数据块早已输出、详情页却从未展示。与「建议恢复」成对，构成官方结论区。
     ...(activity.primary_benefit
       ? [{ value: activity.primary_benefit, label: '训练收益' }]
       : []),
-    // 主观感受 / 主观用力 —— **唯一由用户主动输入**的数据（真实库 252/354）。
+    // 主观感受 / 主观用力 —— **唯一由用户主动输入**的数据（真实库 274/386）。
     //
     // 这是「体感 vs 数据」对比的唯一来源：客观指标（TE 3.4 / 平均心率 145）说
-    // 「这课中等」，而用户标了 RPE 8，才是真正值得解释的信号。实测 251 条里
+    // 「这课中等」，而用户标了 RPE 8，才是真正值得解释的信号。实测 274 条里
     // 只有 1 条（0.4%）偏离，说明两个字段高度自洽 —— 偏离样本才值得单独讲。
     //
     // 两格都按**字段存在性**渲染，不按运动类型门控：力量/球类不弹窗是设备行为，
@@ -512,9 +512,9 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
     ...(rpeText != null
       ? [{ value: `${Math.round(activity.workout_rpe!)}`, unit: '/10', label: `主观用力（${rpeText}）` }]
       : []),
-    // 估计出汗量 —— 补液建议的直接依据（真实库 350/354，除游泳 0/4）。
+    // 估计出汗量 —— 补液建议的直接依据（真实库 382/386，除游泳 0/4）。
     //
-    // 文案带「约」不是措辞偏好：实测 306 条有效速率里 88 条撞上 999–1000 ml/h
+    // 文案带「约」不是措辞偏好：实测 382 条有效速率里 88 条 ≥950 ml/h（仅 3 条 ≥999）
     // 的设备上限（p99 = 999、max = 999，无一超过 1000），而真实出汗率可达
     // 1500–2000 ml/h。它是**保守下限**，不加限定词就等于把它当实测值。
     ...(formatSweatLoss(activity.est_sweat_loss) != null
@@ -577,7 +577,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
       </SectionCard>
 
       {/* 趋势图。标题由 trendChartTitle 派生 —— 只列出真的会渲染的图,
-          避免真实库里 107 条非跑步活动全无海拔记录却承诺「海拔 趋势」。 */}
+          避免真实库里 117 条非跑步活动全无海拔记录却承诺「海拔 趋势」。 */}
       {records.length > 0 && trendChartTitle(records, running) !== '趋势' && (
         <SectionCard title={trendChartTitle(records, running)} accent>
           <ActivityTrendCharts records={records} running={running} />
@@ -585,10 +585,10 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
       )}
 
       {/* 跑步动态。展示条件必须是**三项任一非空且为跑步**: 此前只判
-          `average_gct_balance`, 而真实库 354/354 条活动的 gct_balance 全为 NULL
+          `average_gct_balance`, 而真实库 386/386 条活动的 gct_balance 全为 NULL
           (该字段 Garmin 只在部分高阶手表/双传感器配置下写入), 但触地时间与垂直
-          摆动在 247/247 条跑步活动里都有值 —— 结果这张卡片在生产环境**从未渲染过**,
-          用户永远看不到已有的跑姿数据。非跑步活动三项全为 NULL(0/107), 但加上
+          摆动在 269/269 条跑步活动里都有值 —— 结果这张卡片在生产环境**从未渲染过**,
+          用户永远看不到已有的跑姿数据。非跑步活动三项全为 NULL(0/117), 但加上
           running 门控是双保险: 这三项都是跑步步态指标, 不该出现在游泳/球类页。 */}
       {(running &&
         (activity.average_gct_balance != null ||
@@ -598,7 +598,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
           activity.max_cadence != null)) && (
         <SectionCard title="跑步动态">
           <div className="flex flex-wrap gap-3">
-            {/* 最大步频。真实库 247/247 条跑步活动有值（186–250）, 但此前**零消费**。
+            {/* 最大步频。真实库 269/269 条跑步活动有值（186–250）, 但此前**零消费**。
                 与 `max_power` 不同, 它**不是**传感器尖峰: 逐秒记录的峰值与 5 秒平滑
                 峰值几乎一致（605107962: 248 vs 247）, 说明是真实持续的高步频段。
                 唯一限制是设备把步频钳在 250 spm（6 条活动恰为 250, 全库 records
@@ -629,7 +629,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
               </div>
             )}
             {/* 垂直振幅比 = 垂直摆动 / 步幅: 跑步经济性的核心指标之一, 真实库
-                247/247 条跑步活动都有值(6.69–10.48%), 但此前 UI 与 AI prompt
+                269/269 条跑步活动都有值(6.69–10.48%), 但此前 UI 与 AI prompt
                 都没展示 —— 数据在库里却拿不到。 */}
             {activity.average_vertical_ratio != null && (
               <div className="rounded-lg bg-surface-2 px-3 py-2">
@@ -712,8 +712,8 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
         </SectionCard>
       )}
 
-      {/* 训练课表。数据源 `workout_steps`（FIT workout_step），真实库 289/354 条有值、
-          其中 225 条跑步活动全部带 speed 目标配速区间 —— 这是「执行质量」唯一的客观
+      {/* 训练课表。数据源 `workout_steps`（FIT workout_step），真实库 321/386 条有值、
+          其中 251 条跑步活动全部带 speed 目标配速区间 —— 这是「执行质量」唯一的客观
           基准，此前从未在 UI 呈现过（AI 数据块也没有）。三层解析缺陷见 app/lib/workout.ts：
           多步课表曾被压成最后一步（120 条受影响，60 条只剩冷身）、时长存的是毫秒、
           目标配速存的是 mm/s。渲染条件是「有可执行步骤」而不是「有 workout_name」：
@@ -778,9 +778,9 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
                 ? [
                     { key: 'pace', label: '配速', unit: 'min/km' },
                     { key: 'cad', label: '步频', unit: 'spm' },
-                    // 功率列同样只对跑步展示: 真实库 2827/2827 条跑步 lap 全部有
+                    // 功率列同样只对跑步展示: 真实库 3306/3306 条跑步 lap 全部有
                     // `average_power`（track/treadmill 也 100%），而非跑步 lap
-                    // 0/255 有值 —— 不是「这次没测到」，是这类运动不产出。
+                    // 0/120 有值 —— 不是「这次没测到」，是这类运动不产出。
                     { key: 'pw', label: '功率', unit: 'W' },
                   ]
                 : []),
@@ -802,7 +802,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
               //
               // **只对 `cycleLabel` 非空的类型展示**（第十一类缺陷）：旧实现是
               // `!running`，于是力量/室内有氧/球类也会出现一列叫「计数」的表 ——
-              // 而那些值的语义未确认（力量 `r(cyc, 时长) = −0.118`，室内有氧同名
+              // 而那些值的语义未确认（力量 `r(cyc, 时长) = +0.080`，室内有氧同名
               // 活动出现 5/19/66/474）。列名含糊比没有列更糟。
               //
               // 列头用 `cycleLapLabel`（**表格形态**）而不是 `cycleCountLabel`：
@@ -858,7 +858,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
               const isBest = running && lap.lap_index === bestLapIndex;
               // 角色**优先取设备值**（第十二类缺陷）。`lap.intensity` 直接来自
               // 本行数据，无需等 insight 请求；只有 `active`/255/缺失时才回落到
-              // insight 的配速推断。两者只有 73.2% 一致 —— 设备记录的是计划意图。
+              // insight 的配速推断。两者只有约 72% 一致 —— 设备记录的是计划意图。
               const deviceRole = lapRoleFromIntensity(lap.intensity);
               const inferred = zoneByLap.get(lap.lap_index);
               const role = deviceRole ?? inferred?.role;
@@ -877,7 +877,7 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
                     <span
                       className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-medium leading-none sm:text-[11px] ${ROLE_CELL_CLASS[ROLE_TONE[role]]}`}
                       // 设备值与推断值必须能区分：用户要知道这是计划里的角色
-                      // 还是本项目按配速猜的（实测两者仅 73.2% 一致）。
+                      // 还是本项目按配速猜的（实测两者仅约 72% 一致）。
                       title={
                         roleIsDevice
                           ? `设备记录的训练角色（FIT lap intensity = ${lap.intensity}）`
@@ -930,8 +930,8 @@ export default function ActivityDetailClient({ activity, laps, records, track, p
                   dur: formatDuration(effectiveTimeSec(lap)),
                   hr: lap.average_heart_rate != null ? Math.round(lap.average_heart_rate) : '--',
                   cad: lap.average_cadence != null ? Math.round(lap.average_cadence) : '--',
-                  // 分段功率: 真实库 2827/2827 条跑步 lap 都有 `average_power`
-                  // （非跑步 0/255）—— 逐段功率能看出「主课段功率 vs 恢复段」的
+                  // 分段功率: 真实库 3306/3306 条跑步 lap 都有 `average_power`
+                  // （非跑步 0/120）—— 逐段功率能看出「主课段功率 vs 恢复段」的
                   // 差距，而活动级只有「平均功率」一个数。
                   pw: lap.average_power != null ? Math.round(lap.average_power) : '--',
                   zone: (() => {

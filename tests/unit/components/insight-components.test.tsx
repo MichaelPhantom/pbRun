@@ -251,7 +251,7 @@ describe('InsightClient', () => {
    *  - `form.monthly[].verticalOscillation` 7.12–7.92 cm
    *  - `categories.stats[].avgCadence` 178.7 spm
    *  - `categories.stats[].avgTrainingLoad` 61.0 TL
-   *  - `categories.totalActivities` 241
+   *  - `categories.totalActivities` 269
    *  - `weather.buckets[].avgCadence` 175.2–181.8 spm
    *  - `routes.stravaLikeCount` 239
    *  - `categories.bestEfficiencyCategory`（已由 isBestEfficiency 行高亮覆盖）
@@ -280,7 +280,7 @@ describe('InsightClient', () => {
     expect(within(table).getByText('均负荷')).toBeInTheDocument();
     expect(within(table).getByText('178')).toBeInTheDocument();
     expect(within(table).getByText('60')).toBeInTheDocument();
-    // 总次数进副标题 (241 在真实库是全历史跑步数)
+    // 总次数进副标题 (269 在真实库是全历史跑步数)
     expect(screen.getByText(/共 70 次跑步/)).toBeInTheDocument();
   });
 
@@ -764,7 +764,7 @@ describe('ActivityInsightPanel', () => {
     },
     decouplingPct: 12.3,
     hrZoneBreakdown: [{ zone: 4, seconds: 1800, pct: 60 }, { zone: 3, seconds: 1200, pct: 40 }],
-    // 功率区间: 真实库 247/247 条跑步活动可由逐秒功率推导（设备数组只有 39/354）。
+    // 功率区间: 真实库 269/269 条跑步活动可由逐秒功率推导（设备数组只有 61/386）。
     powerZoneBreakdown: [
       { zone: 1, seconds: 180, pct: 6 },
       { zone: 2, seconds: 900, pct: 30 },
@@ -803,8 +803,8 @@ describe('ActivityInsightPanel', () => {
   /**
    * 功率区间占比（2026-10-27）。
    *
-   * 设备 `time_in_power_zone` 只有 **39/354** 有值且是绝对瓦数边界（16 套方案，
-   * 跨活动不可聚合）；改由逐秒功率按 %FTP 推导后覆盖 247/247。这里守住
+   * 设备 `time_in_power_zone` 只有 **61/386** 有值且是绝对瓦数边界（18 套方案，
+   * 跨活动不可聚合）；改由逐秒功率按 %FTP 推导后覆盖 269/269。这里守住
    * 「标题由实际非零区间派生 + FTP 必须可见」两条纪律。
    */
   test('功率区间占比: 标题由实际非零区间派生, 并显示 FTP', () => {
@@ -869,7 +869,7 @@ describe('ActivityInsightPanel', () => {
     expect(container.querySelector('[aria-label*="功率区间"]')).toBeNull();
   });
 
-  test('非跑步活动不渲染功率区间 (逐秒功率 0/107)', () => {
+  test('非跑步活动不渲染功率区间 (逐秒功率 0/117)', () => {
     render(
       <ActivityInsightPanel
         data={{
