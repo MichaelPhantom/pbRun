@@ -193,3 +193,40 @@ def test_sleep_architecture_thresholds_are_documented():
 def test_sleep_quality_does_not_silently_change_the_light():
     """The doc must say the second axis caps dose instead of flipping the light."""
     assert "只封顶剂量" in GUARDRAILS_DOC or "不改灯" in GUARDRAILS_DOC
+
+
+def test_threshold_band_definition_is_explicit():
+    """The `@176–178` band used to be read as "start at 178 and go up".
+
+    Four real threshold sessions (11/29, 12/01, 12/09, 12/16) spent only 16%
+    of work time inside the band and 40% above 180.  The ambiguity has to be
+    closed in the doc, and the numbers quoted there must stay the numbers the
+    diagnosis produced — otherwise the next rewrite silently reopens it.
+    """
+    assert "带内" in GUARDRAILS_DOC
+    # The dose ladder is unchanged; only the definition of "in band" is new.
+    assert "4×4min @176–178" in GUARDRAILS_DOC
+    assert "封顶 182" in GUARDRAILS_DOC
+    # The four-session evidence must stay visible next to the rule.
+    for minutes in ("84m27s", "793s（16%）", "2032s（40%）"):
+        assert minutes in GUARDRAILS_DOC, "阈值课证据缺少 %s" % minutes
+    # The three pass/fail criteria.
+    assert "每组末 30 秒 HR 必须 ≤178" in GUARDRAILS_DOC
+    assert "60%" in GUARDRAILS_DOC
+
+
+def test_diagnosis_doc_exists_and_keeps_its_verdicts():
+    """The 2026-12-17 diagnosis is the evidence base for the band rule above.
+
+    If someone deletes or rewrites it, the guardrails section loses its
+    provenance and the next reader cannot tell why 178 is a ceiling.
+    """
+    path = ROOT / "references" / "diagnosis-2026-12-17.md"
+    assert path.exists(), "深度诊断文档缺失"
+    doc = path.read_text(encoding="utf-8")
+    assert "539341292" in doc, "5K PR 失真的来源活动必须写明"
+    assert "1.289" in doc or "29%" in doc, "GPS 失真幅度必须写明"
+    assert "21:58" in doc and "22:25" in doc, "重建后的 5K 能力区间必须写明"
+    assert "Z1 76%" in doc or "76%" in doc, "强度分布结论必须写明"
+    assert "11m52s" in doc, "最长次阈值块必须写明"
+    assert "diagnosis-2026-12-17.md" in SKILL, "SKILL.md 必须索引诊断文档"

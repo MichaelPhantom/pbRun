@@ -362,6 +362,9 @@ python3 .opencode/skills/garmin-coach/scripts/gc.py goals
 - `references/workout-semantics.md`：步骤 / 重复组 / 配速 / 力量枚举的语义。
 - `references/coaching-guardrails.md`：P1 完整规则、G0–G7 闸门、四场比赛证据、目标路线图。
 - `references/training-plan.md`：12 个月路线图、Base 1 八周计划、当前周处方。
+- `references/diagnosis-2026-12-17.md`：**深度诊断（255 次跑步 / 2313km 全量逐秒复盘）**。
+  含 5K PR 失真证明、短/长距离能力断层、强度分布双峰断崖、四堂阈值课逐秒核查、
+  有氧引擎真实趋势、执行偏差账本、四瓶颈与修正处方。**做「为什么练不动」类分析先读它。**
 - `references/output-template.md`：聊天回答、日报模板、比赛执行卡。
 - `references/operations.md`：安装、CDP、缓存、快照、测试、运维。
 - 工程复盘（踩坑与防线）：`docs/garmin-coach-skill.md`。
