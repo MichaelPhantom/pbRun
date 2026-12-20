@@ -88,7 +88,7 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```json
 {
-  "gate_test_date": "2026-12-19",
+  "gate_test_date": "2027-01-23",
   "gate_test_hr_target": 137,
   "gate_test_hr_amber": 140,
   "monthly_volume_cap_km": 200,
@@ -101,13 +101,19 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
   "half_pace_warm_fast_sec": 301,
   "half_pace_warm_slow_sec": 306,
   "p1_sessions": {
-    "2026-12-06": "long_run",
-    "2026-12-07": "strength",
-    "2026-12-08": "easy",
-    "2026-12-09": "quality",
-    "2026-12-10": "strength",
-    "2026-12-11": "easy",
-    "2026-12-12": "long_run"
+    "2026-12-14": "easy",
+    "2026-12-15": "easy",
+    "2026-12-16": "easy",
+    "2026-12-17": "easy",
+    "2026-12-18": "rest",
+    "2026-12-20": "easy",
+    "2026-12-21": "rest",
+    "2026-12-22": "easy",
+    "2026-12-23": "easy",
+    "2026-12-24": "easy",
+    "2026-12-25": "rest",
+    "2026-12-26": "long_run",
+    "2026-12-27": "easy"
   }
 }
 ```
@@ -116,7 +122,7 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `gate_test_date` | `2026-12-19` | 闸门日期；测完必须改成下一次 |
+| `gate_test_date` | `2027-01-23` | 闸门日期；测完必须改成下一次 |
 | `gate_test_hr_target` / `gate_test_hr_amber` | `137` / `140` | 折 22°C 绿灯上限 / 黄灯上限 |
 | `gate_test_speed_kmh` / `gate_test_duration_min` | `10.0` / `30` | 闸门速度与时长 |
 | `gate_quality_buffer_hours` / `gate_strength_buffer_hours` | `72` / `48` | 闸门前质量课 / 完整力量间隔 |
@@ -155,17 +161,18 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 | `half_endurance_gap_sec` | `221` | 10K 推半马时 10K 买不到的耐力缺口（3:41）；折 10K 前先减 |
 
 `p1_sessions` 是唯一允许覆盖 Garmin 日类型的入口，只钉 P1 关键课（长距离、阈值、
-轻松、力量、全休），不要把每节轻松跑都写进去。当前块：12/06 长距离、12/07 力量、
-12/08 轻松、12/09 阈值 #1、12/10 力量、12/11 轻松、12/12 长距离。
+轻松、力量、全休），不要把每节轻松跑都写进去。当前块保留 W2 历史与实际覆盖
+（12/14–12/17 easy、12/18 rest、12/20 easy），并钉住 W3 红灯恢复周：
+12/21 rest、12/22–12/24 easy、12/25 rest、12/26 long_run（封顶 16km）、12/27 easy。
 它和 `references/training-plan.md` 必须同步改；`gc.py brief` 会在 `reasons` 里写明
-“P1 计划把某日定为……”，不会静默替换。
+“P1 计划把某日定为……”，不会静默替换。下一次闸门 2027-01-23 由 `gate_test_date` 自动钉为 G1。
 
 `race_calendar` 是排定比赛的事实源，只写**执行目标**（不是 12 个月雄心）：
 
 ```json
 "race_calendar": {
-  "2027-02-28": {"distance": "half", "goal_sec": 5940, "label": "1:39:00",
-                 "condition": "只在 2027-01-31 10K ≤43:30 时启用"}
+  "2027-02-28": {"distance": "half", "goal_sec": 6000, "label": "1:40:00",
+                 "condition": "硬目标 ≤1:40:00（理想 1:35–1:39）；2027-01-31 10K ≤43:39 为硬目标检查点（≤43:12 → 1:39 卡，≤41:23 → 1:35 卡）；未达仍按 ≤1:40 备战，不降级目标"}
 }
 ```
 
@@ -220,10 +227,10 @@ curl -s http://127.0.0.1:9994/json | python3 -m json.tool | head -40
 
 ```bash
 cd /home/ubuntu/project/pbRun
-python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 149 passed
+python3 -m pytest .opencode/skills/garmin-coach/tests -q   # 152 passed
 ```
 
-同时被 CI 的 `npm run test:python` 收集（与 `tests/python` 合计 179 例）。
+同时被 CI 的 `npm run test:python` 收集。
 
 覆盖：
 

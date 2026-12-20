@@ -101,7 +101,9 @@ class Guardrails:
     heat_cap_sec: float = 20.0
 
     # ------------------------------------------------------- gate test (G1)
-    gate_test_date: str = "2026-12-19"
+    # Next clean retest after the 12/20 red gate (mid-run 10.0 km/h window).
+    # Change it together with SKILL.md, coaching-guardrails.md and operations.md.
+    gate_test_date: str = "2027-01-23"
     gate_test_speed_kmh: float = 10.0
     gate_test_duration_min: int = 30
     gate_test_hr_target: int = 137         # <=137 green
@@ -148,8 +150,8 @@ class Guardrails:
 
     # ------------------------------------------------------ race calendar (P1)
     # Planned races, keyed by ISO date:
-    #   {"distance": "half", "goal_sec": 5940, "label": "1:39:00",
-    #    "condition": "只在 2027-01-31 10K ≤43:30 时启用"}
+    #   {"distance": "half", "goal_sec": 6000, "label": "1:40:00",
+    #    "condition": "硬目标 ≤1:40:00（理想 1:35–1:39）"}
     # `goal_sec` is the *execution* target for that date, not the 12-month
     # ambition.  `gc.py goals` and RACE_TARGET_GAP judge it against the current
     # PB, so a wish cannot silently become a race plan.
@@ -161,9 +163,9 @@ class Guardrails:
         default_factory=lambda: {
             "2027-02-28": {
                 "distance": "half",
-                "goal_sec": 5940,
-                "label": "1:39:00",
-                "condition": "只在 2027-01-31 10K ≤43:30（折 12°C）时启用；否则按 1:44–1:45 执行，不硬冲",
+                "goal_sec": 6000,
+                "label": "1:40:00",
+                "condition": "硬目标 ≤1:40:00（理想 1:35–1:39）；2027-01-31 10K ≤43:39 为硬目标检查点（≤43:12 → 1:39 卡，≤41:23 → 1:35 卡）；未达仍按 ≤1:40 备战，不降级目标",
             },
             "2027-05-31": {
                 "distance": "half",
@@ -738,9 +740,10 @@ def detect_conflicts(
         # session that will never be run.  Pace advice for a cancelled session is
         # not a warning, it is a trap.  Base-pace warnings are different: P1
         # still runs on an easy day, so "don't chase Garmin's 5:19" stays useful.
+        # A P1-owned day replaces Garmin's session as written, including a
+        # P1 long_run day whose P1 prescription sets the distance and HR cap.
         long_run_cancelled = (
-            phrase == "LONG_WORKOUT"
-            and _p1_kind_for(workout, guardrails) not in (None, "long_run")
+            phrase == "LONG_WORKOUT" and _p1_replaces(workout, guardrails)
         )
 
         if phrase == "LONG_WORKOUT" and not long_run_cancelled:
@@ -957,7 +960,12 @@ def detect_conflicts(
             w for w in week.get("workouts") or []
             if w.get("sport") == "strength_training" and not _is_activation(w)
         ]
-        quality_workouts = [w for w in week.get("workouts") or [] if w.get("sport") == "running" and w.get("is_quality")]
+        quality_workouts = [
+            w for w in week.get("workouts") or []
+            if w.get("sport") == "running"
+            and w.get("is_quality")
+            and not _p1_replaces(w, guardrails)
+        ]
         for strength in full_strength:
             s_date = parse_date(strength.get("calendar_date"))
             if not s_date:
@@ -2027,7 +2035,9 @@ def _p1_replaces(workout: Dict[str, Any], guardrails: Guardrails) -> bool:
     if p1_kind == "quality":
         return not bool(workout.get("is_quality"))
     if p1_kind == "long_run":
-        return not bool(workout.get("is_long"))
+        # P1 owns the distance and HR cap (16-20 km, <=146), even if Garmin
+        # also labelled the day a long run with a shorter 11 km projection.
+        return True
     return True
 
 

@@ -147,7 +147,7 @@ Chrome (CDP 9994)
 
 ```bash
 python3 -m pytest .opencode/skills/garmin-coach/tests -q
-# 119 passed
+# 152 passed
 ```
 
 覆盖：配速换算、休息日、冲刺/力量课归一化、周统计、目标不匹配、灰区、
@@ -315,8 +315,10 @@ easy/strength 覆盖 Garmin 质量课与休息日、力量日绕过 Garmin 冲�
 2. 当前能力取**最强的 10K 等效**，避免把耐力缺口算两遍；
 3. `所需速率 ÷ 历史 3.7 秒/周` ≤1.5 可达 / 1.5–3 需检查点 / **>3 判不可达**。
 
-结论：2/28 的 1:39 是 **3.8x**，判不可达，现实目标 1:44–1:45；1:39 只在 1/31 的 10K
-跑到 43:30 内才启用。`GATE_RACE_CLASH` 拦下 02-27 与 02-28 的冲突，G1 #3 提前到 02-13。
+结论：当时（2026-12-13）2/28 的 1:39 判定为 **3.8x** 不可达；**2026-12-20 用户定稿后
+目标改为锁定硬目标 ≤1:40:00（理想 1:35–1:39）**，算法仍将 2/28 标为约 3.4x `unrealistic`，
+但不改阈值、不降级目标、不设旧默认回退；1/31 10K ≤43:39 只决定用哪张执行卡。
+`GATE_RACE_CLASH` 拦下 02-27 与 02-28 的冲突，G1 #3 提前到 02-13。
 
 **一个中途踩到的坑**：第一版把半马 PB 当能力基准，结果缺口被减两次，同一场比赛
 在 `gc.py goals` 报 3.82x、在 `gc.py brief` 报 5.34x。修法是让 `detect_conflicts`
@@ -511,6 +513,30 @@ status = "完成"` —— 「有活动」被当成「课完成了」。而计划
 
 **防线**：`test_render.py::test_week_vs_actual_does_not_call_strength_a_completed_run`。
 
+### 8.20 闸门读数真的落在 12/20 中段，目标重新锁定 ≤1:40
+
+**现象**：12/19 G1 #1 未测（无活动），12/20 实际完成 19.25km 渐进长距离。按 G1 协议
+取 10.0km/h 窗口（t=1500–3300s，正好 5.00km）中第 10–30 分钟逐秒均值 HR139.15，
+折 22°C 后 **HR22≈143.5（10°C）/142.8（12°C）≥141 → 红灯**。这次读数还混杂了
+当晚 4.02h 睡眠，但不改变「不升阈值、回轻松区 2–4 周、复测」的处理。
+
+**处理**：删除 W3 的 12/23 Garmin 冲刺课，W3 无质量课、12/21 全休、12/22–24 轻松、
+12/25 全休、12/26 长距离封顶 16km 不加速、12/27 轻松/休；力量只在绿灯做完整课，
+否则 10min 激活。12/20 后质量刺激按 10 天间隔重算（下一质量课最早 12/30），
+下一次干净复测 **2027-01-23**（`gate_test_date` 从 2026-12-19 改为 2027-01-23）。
+
+**目标锁定**：2026-12-20 用户删除旧默认回退，锁定 2027-02-28 半马硬目标
+**≤1:40:00（4:44/km）**、理想 **1:35–1:39**。1/31 10K 检查点只决定执行卡：
+≤41:23 → 1:35 卡（4:32/4:30/4:28）；≤43:12 → 1:39 卡（4:44/4:42/4:40）；
+≤43:39 → 1:40 硬目标卡（4:46/4:44/4:42）；未达 43:39 仍按 ≤1:40 备战与执行。
+`gc.py goals` 算法仍会标 `unrealistic`（约 3.4x），这是告警不是降级依据。
+
+**防线**：`test_docs.py` 断言 `Guardrails().gate_test_date == "2027-01-23"`、
+`race_calendar["2027-02-28"]` 为 `goal_sec=6000/label="1:40:00"` 且 condition 包含硬目标、
+理想区间与三个检查点阈值、且不含旧默认回退；`training-plan.md`/`SKILL.md`/
+`coaching-guardrails.md`/`operations.md` 同步目标与闸门日期；`test_docs.py` 的三张执行卡
+数值来自 `race.py`/`rules.py` 契约。
+
 ## 9. 已知边界
 
 - **只读**：不修改 Garmin 计划，不写 Garmin 任何接口。
@@ -529,8 +555,9 @@ status = "完成"` —— 「有活动」被当成「课完成了」。而计划
 | 2026-12-01 | 文档一致性契约（`test_docs.py`），测试 33 例；接入 CI Python 门禁 |
 | 2026-12-05 | v2：四场比赛复盘；LTHR 178–179；半马 4:55–5:00/22°C 5:05–5:10；G0 阈值 RHR 46/49、BB 70/60；G1 137/140/141；质量课 1 次/10 天、4×4/3×4；长距离 16–20km、≤45%；`LONG_RUN_DISTANCE`/`GATE_READINESS`；`gc.py race`/`equiv`；测试 54 例 |
 | 2026-12-05 | v2.1 审计：空指标 `unknown`；G1 前置（睡眠/RHR/疼痛/数据）不满足顺延；质量间隔按已完成课计算并进处方层；恢复非绿灯时完整力量改 10min 激活；同日力量提示；疼痛进 G0；比赛/Riegel 非法输入拒绝；5K 分段表与 `race.py` 契约化；P1 周期化覆盖（`p1_sessions`：long_run/quality/easy/strength/rest）；测试 74 例 |
-| 2026-12-13 | v2.2 比赛目标算术：`race_calendar`（按日期的执行目标 + 前置条件）；`assess_race_goal`/`required_10k_for_half`；`half_endurance_gap_sec=221`（10K 45:20 推 1:40:01，实际 1:43:42，缺口 3:41，折 10K 前先减）；`historical_progress_sec_per_week=3.7`；`RACE_TARGET_GAP`（>3x 判不可达）、`GATE_RACE_CLASH`（闸门与比赛 ≤14 天）；`gc.py goals`；2027-02-28 半马 1:39 判 3.8x 不可达，现实目标 1:44–1:45，G1 #3 从 02-27 提前到 02-13；测试 97 例 |
+| 2026-12-13 | v2.2 比赛目标算术：`race_calendar`（按日期的执行目标 + 前置条件）；`assess_race_goal`/`required_10k_for_half`；`half_endurance_gap_sec=221`（10K 45:20 推 1:40:01，实际 1:43:42，缺口 3:41，折 10K 前先减）；`historical_progress_sec_per_week=3.7`；`RACE_TARGET_GAP`（>3x 判不可达）、`GATE_RACE_CLASH`（闸门与比赛 ≤14 天）；`gc.py goals`；当时 2027-02-28 半马 1:39 判 3.8x 不可达（该目标与回退方案已于 12/20 废止），G1 #3 从 02-27 提前到 02-13；测试 97 例 |
 | 2026-12-14 | v2.3 标签漂移：Garmin `THRESHOLD`→`LACTATE_THRESHOLD` 未收录，`is_quality` 静默为 False，闸门 72h 与 10 天间隔两条规则同时失效；闸门 72h 缓冲进处方层；质量间隔看实际活动（`last_quality_run`）；测试 117 例 |
 | 2026-12-14 | v2.4 睡眠结构第二轴：`db.sleep_architecture()`（效率/REM%/深睡%/觉醒分钟）、`summarize_wellness()` 汇总睡眠分连击与 14 天睡眠债、`rules.sleep_quality()`（good/fragmented/poor/unknown）；**不改灯只封顶剂量**：poor → 质量课 3×4min、长距离 16km；闸门 7 天内 `GATE_SLEEP_CONFOUND`；`SLEEP_ARCHITECTURE_POOR`/`_FRAGMENTED`；缺失字段返回 None 而不是 0%；测试 143 例（与 `tests/python` 合计 173） |
 | 2026-12-14 | 报表层跟进 P1 覆盖：`render_week_vs_actual()` 与 `_render_next_days()` 接受 `guardrails`，按「闸门日 > p1_sessions > 今日处方 > Garmin 原始行」渲染；`rest` 不再显示「未完成」；今日行复用标题措辞；简报 JSON 带 `guardrails`；测试 143 例（合计 173） |
 | 2026-12-15 | v2.5 冲突层跟进 P1 覆盖（8.17 的第四次发作）：`_p1_week_km()` 按日历逐日**替换**而非相减（减法会制造新的假警报）；`_p1_replaces()` 让 `GREY_ZONE_VOLUME`/`LONG_RUN_SHARE`/`LONG_RUN_DISTANCE`/`LONG_RUN_TOO_FAST` 跳过被取消的课，`BASE_PACE_TOO_FAST` 刻意保留；`render_week_vs_actual()` 区分计划跑步与实际跑步（只做力量不再显示「完成」）；12/15 的 4 条假警报全部消除；测试 149 例（合计 179） |
+| 2026-12-20 | v2.6 目标锁定与闸门更新：2/28 半马硬目标 ≤1:40:00（理想 1:35–1:39），删除旧默认回退；1/31 10K ≤43:39 硬目标检查点（≤43:12 → 1:39，≤41:23 → 1:35）；12/20 长距离中段承担 G1 #1 并判红灯（HR22≈143.5/142.8 ≥141），下一次闸门 2027-01-23；W3 删除 12/23 冲刺回轻松区、长距离封顶 16km；文档与缓存同步 |

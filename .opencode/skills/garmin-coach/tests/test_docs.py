@@ -148,7 +148,13 @@ def test_race_calendar_defaults_are_sane():
         assert entry["label"]
         assert entry["condition"], "每个比赛目标都要写明前置条件"
     assert "2027-02-28" in guardrails.race_calendar
-    assert guardrails.race_calendar["2027-02-28"]["goal_sec"] == 5940  # 1:39:00
+    entry = guardrails.race_calendar["2027-02-28"]
+    assert entry["goal_sec"] == 6000  # 1:40:00 hard target
+    assert entry["label"] == "1:40:00"
+    assert "≤1:40:00" in entry["condition"]
+    assert "1:35–1:39" in entry["condition"]
+    assert "43:39" in entry["condition"] and "43:12" in entry["condition"] and "41:23" in entry["condition"]
+    assert "1:44–1:45" not in entry["condition"]
     assert guardrails.historical_progress_sec_per_week == 3.7
     assert guardrails.race_stretch_ratio < guardrails.race_unrealistic_ratio
     assert guardrails.gate_race_buffer_days >= 7
@@ -168,13 +174,39 @@ def test_every_calendar_race_is_documented_in_the_plan():
 
 
 def test_conditional_goal_has_an_execution_card_section():
-    """A conditional goal needs its own race-week plan, not just a verdict."""
+    """Hard target <=1:40 with three checkpoint-selected cards; no old fallback."""
     plan_doc = (ROOT / "references" / "training-plan.md").read_text(encoding="utf-8")
     assert "2027-02-28 半马专项" in plan_doc
-    # Both branches must be spelled out: 1:39 and the 1:44 fallback.
-    assert "1:44–1:45（默认）" in plan_doc
+    assert "≤1:40:00" in plan_doc
+    assert "1:35–1:39" in plan_doc
+    # Three execution cards: hard target (default), 1:39 ideal, 1:35 stretch.
+    assert "4:46 / 4:44 / 4:42" in plan_doc
     assert "4:44 / 4:42 / 4:40" in plan_doc
-    assert "4:58 / 4:56 / 4:54" in plan_doc
+    assert "4:32 / 4:30 / 4:28" in plan_doc
+    assert "43:39" in plan_doc and "43:12" in plan_doc and "41:23" in plan_doc
+    # The old default fallback must be gone from the live plan.
+    assert "1:44–1:45" not in plan_doc
+    assert "4:58 / 4:56 / 4:54" not in plan_doc
+
+
+def test_gate_retest_date_and_target_stay_in_sync():
+    """The next clean G1 retest and the locked 2/28 target must live in code+docs."""
+    guardrails = Guardrails()
+    assert guardrails.gate_test_date == "2027-01-23"
+    plan_doc = (ROOT / "references" / "training-plan.md").read_text(encoding="utf-8")
+    ops_doc = (ROOT / "references" / "operations.md").read_text(encoding="utf-8")
+    for doc in (SKILL, GUARDRAILS_DOC, plan_doc, ops_doc):
+        assert guardrails.gate_test_date in doc, "缺少下一闸门日期"
+    assert "2027-02-28 半马专项（硬目标 ≤1:40:00，理想 1:35–1:39）" in plan_doc
+    assert "G1 #1" in plan_doc and "红灯" in plan_doc
+    assert "HR22≈143.5" in plan_doc or "143.5" in plan_doc
+    # Old fallback must not appear anywhere in the live contract docs.
+    for doc in (SKILL, GUARDRAILS_DOC, plan_doc, ops_doc):
+        assert "1:44–1:45" not in doc
+        assert "5940" not in doc
+    assert "2026-12-19" not in SKILL
+    assert "2026-12-19" not in GUARDRAILS_DOC
+    assert "2026-12-19" not in ops_doc
 
 def test_sleep_architecture_thresholds_are_documented():
     """v2.4 second axis: the numbers in the doc must be the numbers in code."""

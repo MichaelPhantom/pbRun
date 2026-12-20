@@ -548,8 +548,8 @@ def render_goals(entries: List[Dict[str, Any]], today: _dt.date) -> str:
         lines.append("")
         lines.append("```json")
         lines.append('"race_calendar": {')
-        lines.append('  "2027-02-28": {"distance": "half", "goal_sec": 5940, "label": "1:39:00",')
-        lines.append('                 "condition": "只在 2027-01-31 10K ≤43:30 时启用"}')
+        lines.append('  "2027-02-28": {"distance": "half", "goal_sec": 6000, "label": "1:40:00",')
+        lines.append('                 "condition": "硬目标 ≤1:40:00（理想 1:35–1:39）"}')
         lines.append("}")
         lines.append("```")
         return "\n".join(lines) + "\n"
