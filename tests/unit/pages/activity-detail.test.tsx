@@ -1256,7 +1256,7 @@ describe('app/pages/[id]/ActivityDetailClient.tsx 渲染', () => {
    *
    * `workout_feel` / `workout_rpe` 是**唯一由用户主动输入**的数据（274/386）。
    * 两格都按**字段存在性**渲染，不按运动类型门控 —— 力量/球类不弹窗是设备
-   * 行为，不是「这类运动不该有体感」。跑步必须显示（233/233 有值）。
+   * 行为，不是「这类运动不该有体感」。跑步必须显示（271/271 有值）。
    */
   test('跑步概览展示「主观感受」与「主观用力」（用户主动输入, 不是类型专属）', async () => {
     db.getActivityById.mockReturnValue({

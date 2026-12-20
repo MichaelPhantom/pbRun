@@ -65,7 +65,7 @@ GET /api/activities
 >
 > **`q` 与 `type` 不是同一口径**：`q` 同时匹配名称与类型中文名，`type` 只匹配类型键。
 > 真实库 `q=力量` 与 `type=strength_training` 都返回 61 条，但 `q=跑步` 会命中名称里
-> 含「跑步」字样的活动（≠ `type=running` 的 255 条）。两者不要互相校验。
+> 含「跑步」字样的活动（≠ `type=running` 的 257 条）。两者不要互相校验。
 >
 > **`q` 必须与 `/api/activities/months` 用同一个值**：`/list` 的月卡头部按 `q` 过滤，
 > 展开后的卡片走本接口 —— 两处条件不一致时，头部说「2 次」、展开却列出整月 19 条
@@ -102,7 +102,7 @@ GET /api/activities
 | `name` | string | 活动名称 | - |
 | `activity_type` | string | 运动类型 (`running` / `strength_training` / `lap_swimming`…) | - |
 | `sport_type` | string \| null | FIT sport 中文展示 (跑步/健身器械…)；**含退化值「通用」与未翻译原始枚举**（`basketball` / `floor_climbing` / `tennis`），展示前必须过 `isInformativeTypeValue` | - |
-| `sub_sport_type` | string \| null | FIT sub_sport 中文展示 (路跑/跑步机/越野…)；真实库 **297/386** 条为「通用」（设备未填子类型），不能直接当类型名用 —— 见 `activityTypeName` | - |
+| `sub_sport_type` | string \| null | FIT sub_sport 中文展示 (路跑/跑步机/越野…)；真实库 **299/388** 条为「通用」（设备未填子类型），不能直接当类型名用 —— 见 `activityTypeName` | - |
 | `start_time` | string | 开始时间（UTC 绝对时刻） | - |
 | `start_time_local` | string | 开始时间（本地墙钟，无时区标记） | - |
 | `distance` | number | 总距离（**公里**，注意不是米） | km |
@@ -119,8 +119,8 @@ GET /api/activities
 | `hr_zone_boundaries` | string \| null | **设备**心率区间上限边界 (JSON 数组，边界方案随固件而变，仅追溯用) | bpm |
 | `time_in_hr_zone` | string \| null | 心率区间秒数 (JSON 数组，长度恒为 5，本地 5 区口径，覆盖全部活动) | 秒 |
 | `device_time_in_hr_zone` | string \| null | **设备原始**心率区间秒数 (JSON 数组，跨活动不可聚合，仅追溯用) | 秒 |
-| `power_zone_boundaries` | string \| null | **设备**功率区间上限边界 (JSON 数组；`[3]` 恒等于 FTP，是 FTP 覆盖率 61→269 的回退依据) | 瓦 |
-| `time_in_power_zone` | string \| null | 功率区间秒数 (JSON 数组，长度恒为 5，本地 5 区 **%FTP** 口径，由逐秒功率推导，真实库 269/269) | 秒 |
+| `power_zone_boundaries` | string \| null | **设备**功率区间上限边界 (JSON 数组；`[3]` 恒等于 FTP，是 FTP 覆盖率 63→271 的回退依据) | 瓦 |
+| `time_in_power_zone` | string \| null | 功率区间秒数 (JSON 数组，长度恒为 5，本地 5 区 **%FTP** 口径，由逐秒功率推导，真实库 271/271) | 秒 |
 | `device_time_in_power_zone` | string \| null | **设备原始**功率区间秒数 (JSON 数组，绝对瓦数边界随 FTP 变化，跨活动不可聚合，仅追溯用) | 秒 |
 | `devices` | string \| null | 设备列表 (JSON 数组) | - |
 | `user_weight` | number \| null | 体重 | kg |
@@ -128,7 +128,7 @@ GET /api/activities
 | `resting_heart_rate_fit` | number \| null | 静息心率 | bpm |
 | `workout_name` | string \| null | 课表名称 | - |
 | `workout_steps` | string \| null | 课表步骤 (JSON 数组)。`duration_sec` 是**秒**（FIT 源是毫秒）、`target_pace_sec_per_km` 是**秒/公里**（FIT 源是 mm/s）；两者都不能直接读设备原始值 | 秒 / 秒每公里 |
-| `hrv_rmssd` | number \| null | HRV RMSSD（**已拆分设备漏拍合并值**；仅 38/386 有值，不做跨活动对比） | ms |
+| `hrv_rmssd` | number \| null | HRV RMSSD（**已拆分设备漏拍合并值**；仅 40/388 有值，不做跨活动对比） | ms |
 | `hrv_rmssd_ratio` | number \| null | `RMSSD / meanRR`（无量纲自证字段；运动中应 < 0.10，> 0.2 说明数据不可信） | - |
 
 ---
@@ -298,7 +298,7 @@ GET /api/activities/{id}
     步/层，与 14 级台阶约 20 步吻合）。
   跑步 = 步幅周期数（≈ `average_cadence` ÷ 2，对跑者无语义，不展示）。
   ⚠️ **力量训练 / 室内有氧 / HIIT / 球类的 `total_cycles` 语义未确认，不要解读**：
-  - 力量：`r(total_cycles, moving_time) = +0.080`（n=61，几乎无关）。同模板
+  - 力量：`r(total_cycles, moving_time) = +0.080`（n=63，几乎无关）。同模板
     「核心稳定性4」15.2 分钟课 `cyc=51`、28.1 分钟课 `cyc=40` —— 时长翻倍反而更少。
     且 `activity_laps` **0/61**（设备不写 lap 消息），`Σlap == session` 这条自证用不了；
     `num_laps` 只有 1/37/40/41/42/43/44/47/49/57/58 这几档（随课表模板变，与时长无关），也不是组数。
@@ -313,13 +313,13 @@ GET /api/activities/{id}
   语义白名单的唯一来源是 `app/lib/cycles.ts`（未确认类型返回 `null` → 整项不渲染）。
 - 游泳另可用 `distance(km) × 1000 ÷ total_cycles` 得**每划距离**（真实库 1.35–2.95 m/划），
   这是技术分析的核心指标（划频高但每划距离短 = 抓水效率低）。
-- **主观感受 / 主观用力 / 估计出汗量（真实库 274–382/386）**：
+- **主观感受 / 主观用力 / 估计出汗量（真实库 276–384/388）**：
   - `workout_feel`：用户主动输入的主观感受，取值 `0 / 25 / 50 / 75 / 100`（很差 → 很好）。
-    **`0` 是有效值**（16/274 条「感觉很差」），判空必须用 `!= null`。
+    **`0` 是有效值**（16/276 条「感觉很差」），判空必须用 `!= null`。
   - `workout_rpe`：主观用力（Borg CR10，**1–10**，`0` 不是合法档）。
-    与 `workout_feel` 严格反向：`r = −0.865`（n=274），feel 各档 RPE 均值
-    8.1 / 6.0 / 3.7 / 2.4 / 1.3。**偏离样本仅 1/274（0.4%）** —— 出现即值得单独解释。
-  - `est_sweat_loss`：**设备估算**出汗量（ml，382/386，游泳 0/4）。
+    与 `workout_feel` 严格反向：`r = −0.865`（n=276），feel 各档 RPE 均值
+    8.1 / 6.0 / 3.7 / 2.4 / 1.3。**偏离样本仅 1/276（0.4%）** —— 出现即值得单独解释。
+  - `est_sweat_loss`：**设备估算**出汗量（ml，384/388，游泳 0/4）。
     内部速率上限约 **1000 ml/h**（约 23% 的活动速率 ≥950 ml/h，实测 max = 999），
     而真实出汗率可达 1500–2000 ml/h —— 它是**保守下限**，引用必须带「约」。
 - **泳池规格与 SWOLF（仅游泳，4/4）**：
@@ -335,7 +335,7 @@ GET /api/activities/{id}
     把 50m 的 75 折成 37 会远低于任何真实 25m 值（转身与蹬壁在长池里被摊薄）。
     ⚠️ 时间基数必须是**活跃 lap 的计时器时间之和**，不是活动级 `moving_time`
     （后者含池边休息，599287904 有 804s，会把 SWOLF 从 58 抬到 84）。
-- **分段训练角色（`activity_laps.intensity`，覆盖 3347/3426 = 97.7%）**：
+- **分段训练角色（`activity_laps.intensity`，覆盖 3376/3455 = 97.7%）**：
   设备在 FIT lap 里记录的**计划意图**，不是按配速推断的。DB 存**原始字符串**，
   角色映射属于展示层（`app/lib/lap-intensity.ts:lapRoleFromIntensity`）：
 
@@ -355,7 +355,7 @@ GET /api/activities/{id}
   结构自证：`warmup` 恒在索引 0、`cooldown` 恒在末段（63/63 完美）。
 - `hr_zone_boundaries` / `power_zone_boundaries` / `devices` / `workout_steps` /
   `route_cells` / `route_bounds` 均为 **JSON 字符串**，需自行 `JSON.parse`。
-- `workout_steps` 是**多步**课表（真实库 133/321 条 > 1 步，最多 20 步）。
+- `workout_steps` 是**多步**课表（真实库 133/323 条 > 1 步，最多 20 步）。
   `duration_sec` 已从 FIT 原始**毫秒**换算为**秒**；`target_pace_sec_per_km`
   已从 FIT 原始 **mm/s** 换算为**秒/公里**，且 `fast` 恒为更小的数值。
   `target_low/high` 保留设备原始值，**仅用于追溯，不要直接当配速用**。
@@ -365,7 +365,7 @@ GET /api/activities/{id}
 - `time_in_hr_zone` 是**唯一可用于统计**的心率区间数组（5 元素，见 §9「区间时长的唯一口径」）；
   `device_time_in_hr_zone` 是设备原始数组，**不要跨活动相加**。
 - `time_in_power_zone` 同理是**唯一可用于统计**的功率区间数组（5 元素，本地 %FTP 口径，
-  由逐秒功率推导，真实库 269/269 覆盖）；`device_time_in_power_zone` 是设备原始数组
+  由逐秒功率推导，真实库 271/271 覆盖）；`device_time_in_power_zone` 是设备原始数组
   （绝对瓦数边界，实测原始 18 套方案随 FTP 变化），**不要跨活动相加**。
 - `track`（约 40KB 的降采样多段线）**不在此接口返回**，见下文说明。
 - 不存在的活动返回 404，`id` 非法返回 400。
@@ -501,7 +501,7 @@ GET /api/stats?period=week
 
 ```json
 {
-  "totalActivities": 269,
+  "totalActivities": 271,
   "totalDistance": 2422229.93,
   "totalDuration": 851950,
   "averagePace": 351.72,
@@ -690,18 +690,18 @@ GET /api/analysis/hr-zones?startDate=2026-09-01&endDate=2026-10-31&groupBy=month
 ### 区间时长的唯一口径（`activities.time_in_hr_zone` / `time_in_power_zone`）
 
 `time_in_hr_zone` 存的是**上述 5 区模型**下各区间停留秒数（JSON 数组，长度恒为 5），
-由 `activity_records` 的**逐秒心率**推导，覆盖全部活动（真实库 386/386）。
+由 `activity_records` 的**逐秒心率**推导，覆盖全部活动（真实库 388/388）。
 
 > **为什么不用设备原始数组**：FIT `time_in_zone` 消息里的 `time_in_hr_zone`
 > 当时只有 140/348 条活动有值（现在 `fit-parser` 每个 session 都写
-> `device_time_in_hr_zone`，已覆盖 386/386 —— 但**覆盖变全不等于可用**），且区间边界随
+> `device_time_in_hr_zone`，已覆盖 388/388 —— 但**覆盖变全不等于可用**），且区间边界随
 > 固件/用户设置变化 —— 实测生产库出现 **23 套原始方案**（归一后 7 套）
 > 不同方案（`50/60/70/80/90/100%`、`52/62/72/82/92%`、`59/73/82/87/92%` of maxHR）。
 > 数组索引 2 在一套里是「70–80%」在另一套里是「73–82%」，**按索引跨活动相加得到的
 > 「Z3 占比」没有物理含义**。设备原始数组保留在 `device_time_in_hr_zone` 仅供追溯，
 > 任何统计/展示都不应读取它。
 >
-> 推导的可靠性：推导总秒数与 `moving_time` 偏差 <10% 的活动占 269/269（跑步）与
+> 推导的可靠性：推导总秒数与 `moving_time` 偏差 <10% 的活动占 271/271（跑步）与
 > 116/117（非跑步）；暂停空档按 `HR_SAMPLE_MAX_GAP_SEC = 5s` 截断，避免暂停时间
 > 被算进最后一个区间。历史活动用 `npm run backfill:hr-zones` 回填（幂等，只重算
 > `time_in_hr_zone`，并把旧设备数组迁入 `device_time_in_hr_zone`）。
@@ -709,11 +709,11 @@ GET /api/analysis/hr-zones?startDate=2026-09-01&endDate=2026-10-31&groupBy=month
 **功率区间是同一个缺陷族的同构修复**。`time_in_power_zone` 同样存**本地 5 区
 %FTP 模型**（`app/lib/power-zones.ts`：Z1<65% / Z2<80% / Z3<90% / Z4<100% /
 Z5≥100%），JSON 数组长度恒为 5，由 `activity_records` 的**逐秒功率**推导，
-覆盖 **269/269** 条有功率的活动（全部跑步；117 条非跑步逐秒功率 0/117）。
+覆盖 **271/271** 条有功率的活动（全部跑步；117 条非跑步逐秒功率 0/117）。
 
-> 设备原始数组只有 **61/386** 有值（只有跑步/骑行功率设备才写），且是**绝对瓦数**上限 —— 实测 **18 套原始**方案随 FTP
+> 设备原始数组只有 **63/388** 有值（只有跑步/骑行功率设备才写），且是**绝对瓦数**上限 —— 实测 **18 套原始**方案随 FTP
 > 变化（`[218,267,307,338,390,4000,…]` 与 `[229,282,318,353,406,…]`），按索引相加的
-> 「Z3 秒数」没有物理含义。归一成 %FTP 后 **269/269 只有一套**：65/80/90/100/115，
+> 「Z3 秒数」没有物理含义。归一成 %FTP 后 **271/271 只有一套**：65/80/90/100/115，
 > 第 4 个上界即 100% = FTP。app 的 5 区取前 4 个边界，**把设备 Z5(100–115%) 与
 > Z6(>115%) 合并进 Z5**（UI 只有 `--z1..--z5` 五个配色 token）；实测 61 条有设备数组的
 > 活动里 **52/61** 逐槽偏差 <5 个百分点。设备原始数组保留在
@@ -815,7 +815,7 @@ GET /api/analysis/power-zones?startDate=2026-01-01&endDate=2026-12-31
   ],
   "reference": {
     "ftp_median_watts": 349, "ftp_device_count": 61, "ftp_zone_boundary_count": 208,
-    "activity_count": 269, "distinct_ftp_count": 15, "laps_without_ftp": 0
+    "activity_count": 271, "distinct_ftp_count": 15, "laps_without_ftp": 0
   },
   "ranges": [
     { "zone": 1, "minW": 0, "maxW": 226 },
@@ -828,7 +828,7 @@ GET /api/analysis/power-zones?startDate=2026-01-01&endDate=2026-12-31
 }
 ```
 
-> **为什么必须按 %FTP 聚合**：区间归属用**每个活动自己的 FTP**（真实库 269 条活动 15 个
+> **为什么必须按 %FTP 聚合**：区间归属用**每个活动自己的 FTP**（真实库 271 条活动 15 个
 > 不同值，336–379W）。按绝对瓦数分桶会让同一段 320W 在不同活动里落到不同区间，
 > 跨活动相加的「Z3 时长」没有物理含义。`ranges` 是**参照 FTP** 的换算表，
 > 不是所有活动通用的定义域 —— 消费方必须把它当作参照值展示。
@@ -1000,7 +1000,7 @@ GET /api/activities/{id}/insight
 | `comparison` | 同路线（或同距离）对比：`basis`、`peers`、`rank` 配速排名、`paceDeltaSecPerKm`、`hrDeltaBpm` |
 | `decouplingPct` | 逐秒有氧解耦（%） |
 | `hrZoneBreakdown` | 心率区间占比 `{zone, seconds, pct}[]`（本地 5 区 × `MAX_HR`，由逐秒心率推导） |
-| `powerZoneBreakdown` | 功率区间占比 `{zone, seconds, pct}[]`（本地 5 区 **%FTP**：Z1<65% / Z2<80% / Z3<90% / Z4<100% / Z5≥100%，由逐秒功率推导，覆盖 269/269 条有功率的活动）。只含非零区间；非跑步恒为 `[]` |
+| `powerZoneBreakdown` | 功率区间占比 `{zone, seconds, pct}[]`（本地 5 区 **%FTP**：Z1<65% / Z2<80% / Z3<90% / Z4<100% / Z5≥100%，由逐秒功率推导，覆盖 271/271 条有功率的活动）。只含非零区间；非跑步恒为 `[]` |
 | `ftpWatts` | 功率区间的分母（瓦）。设备显式 `functional_threshold_power` 优先，缺失回退 `power_zone_boundaries[3]`；都取不到时为 `null`（此时 `powerZoneBreakdown` 为空，**不猜默认 FTP**） |
 | `environment` | 环境可比性：本次/样本均温、爬升、同温档排名与配速/心率差（无数据时为 `null`） |
 | `locationComparison` | 跨名称同位置对比：GPS 首点 ≤1.5km + 距离分档 + 轨迹形状校验；无 GPS/未迁移时为 `null` |

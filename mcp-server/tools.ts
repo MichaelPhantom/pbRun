@@ -88,7 +88,7 @@ export async function registerTools(server: McpServer): Promise<void> {
         '只查名称会漏掉 52 条, 以为库里没有力量训练。' +
         '⚠ **`q` 与 `type` 的 pagination.total 是不同口径, 不要互相校验**: ' +
         '`q=力量` 与 `type=strength_training` 在真实库都返回 61 条, 但 ' +
-        '`q=跑步` 会命中名称里含「跑步」字样的活动（不等于 `type=running` 的 255 条）。',
+        '`q=跑步` 会命中名称里含「跑步」字样的活动（不等于 `type=running` 的 257 条）。',
       inputSchema: {
         limit: z.number().int().min(1).max(100).optional().describe('每页数量 (1-100, 默认 20)'),
         offset: z.number().int().min(0).optional().describe('偏移量 (默认 0)'),
@@ -517,7 +517,7 @@ export async function registerTools(server: McpServer): Promise<void> {
   /**
    * 功率区间分析 —— 与 get_pace_zone_analysis / get_hr_zone_analysis 并列的第三张区间表。
    *
-   * **为什么必须显式声明「按各活动自身 FTP 归区」**：真实库 269 条有功率的跑步活动
+   * **为什么必须显式声明「按各活动自身 FTP 归区」**：真实库 271 条有功率的跑步活动
    * 共 15 个不同 FTP（336–379W）。若模型以为 `ranges` 是所有活动通用的定义域，
    * 它会用「Z2 = 227–279W」去解读一条 FTP 338 的活动（实际 Z2 = 220–270W），
    * 结论就错了。因此 description 必须同时给出「%FTP 归一」与「参照 FTP 是参照值」。

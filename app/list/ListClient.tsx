@@ -95,7 +95,7 @@ interface ListClientProps {
    * **全库**出现过的活动类型（服务端 `getActivityTypes` 取一次）。
    *
    * 不能由 `activitiesByMonth` 推导：页面默认只预取最近 1 个月，若该月只有跑步，
-   * 下拉就只剩「跑步」—— 用户会以为库里没有力量/游泳/球类数据（实际 386 条里
+   * 下拉就只剩「跑步」—— 用户会以为库里没有力量/游泳/球类数据（实际 388 条里
    * 117 条非跑步）。筛选器是「我能看到什么」的入口，必须与已加载页面解耦。
    */
   availableTypes?: { type: string; count: number }[];
@@ -765,7 +765,7 @@ function ActivityCard({
   const name = a.name || `${activityTypeLabel(a.activity_type)} ${formatListDateTime(a.start_time_local ?? a.start_time)}`;
   // 非跑步活动的**类型专属核心指标**（楼层 / 总次数）。
   //
-  // 为什么必须给：真实库 386 条里 117 条非跑步，而它们在卡片上原本只有
+  // 为什么必须给：真实库 388 条里 117 条非跑步，而它们在卡片上原本只有
   // 「时长 + 类型徽标」—— 爬楼 30 条（`distance` 全 0、`training_load` 全 null）
   // 只显示一个时长，用户看到的是空壳，自然觉得「这些活动没什么内容」。
   // 这是「记录栏目只有跑步」的另一面：不是筛选不到，而是**筛到了也看不出什么**。
@@ -808,7 +808,7 @@ function ActivityCard({
 
       <div className="tnum flex flex-wrap items-baseline gap-x-6 gap-y-1">
         {/*
-          距离的三种情况必须分开渲染（真实库 107/386 条活动 `distance = 0`）：
+          距离的三种情况必须分开渲染（真实库 107/388 条活动 `distance = 0`）：
           - `null`：**数据缺失** → 显示 `--`（用户需要知道这条没同步到距离）；
           - `0`：**该运动本来没有距离语义**（力量训练按组、爬楼按层、HIIT/跳绳
             按次）→ 整个距离块不渲染。旧实现 `distance != null` 判定为真，卡片
