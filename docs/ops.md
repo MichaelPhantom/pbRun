@@ -18,7 +18,7 @@
 
 | 组件 | 说明 |
 |------|------|
-| 服务 | `pbRun.service`（systemd **user** 单元）：`next start -p 3996 -H 127.0.0.1` |
+| 服务 | `pbRun.service`（systemd **user** 单元）：`next start -p 3996 -H 127.0.0.1`；生产不启动/不加载 Playwright，见 [浏览器依赖与运行边界](browser-runtime.md) |
 | 访问 | Nginx 门户 `/pbrun/` → `127.0.0.1:3996`（仅本机监听，不暴露公网） |
 | 数据库 | `app/data/activities.db`；`app/data` 是指向块存储 `/mnt/oci-block/pbrun-data` 的**符号链接** |
 | 数据同步 | cft cron（每日 08:30 / 13:30 / 22:30）直接写 DB，**不重启服务** |
@@ -147,7 +147,7 @@ Error [TurbopackInternalError]: Failed to write app endpoint /page
 > **每次都超时**（冷缓存 100% 复现，已连续 6 次），先失败一次再回退等于每次白等
 > 1–2 分钟。CI 是 4 核，`npm run build` 走 Turbopack 正常，不需要改。
 > `scripts/testing/e2e-build.sh` 已内置同一套防护（scope + webpack 回退），
-> 本机跑 `npm run test:e2e` 同样建议 `PB_BUILD_WEBPACK=1`。
+> 本机跑 `npm run test:e2e` 同样建议 `PB_BUILD_WEBPACK=1`。清理过浏览器缓存的 u2 须先按 [浏览器依赖与运行边界](browser-runtime.md) **显式** `npm run e2e:install`（只装 Chromium）或 `npx playwright install chromium firefox webkit`；测试不会自动下载，CI 仍在临时 runner 安装三引擎。
 
 ### 2.2 两类“校验器本身写错”的部署陷阱
 
@@ -195,6 +195,7 @@ Error [TurbopackInternalError]: Failed to write app endpoint /page
 | `~/.cache/pip` | 1.9G | `pip cache purge` |
 | `app/data/.backups/` 旧份 | 347M | 见下文保留策略 |
 | `app/data/activities.db.bak.<旧时间戳>` | 37M | 同上 |
+| `~/.cache/ms-playwright/<engine>-<revision>/` | 2026-12-22 已回收 1,258.9 MiB | 仅 Playwright 测试/截图缓存，**不是生产运行依赖**；u2 已回收目录，需要本地 E2E 时按 [浏览器依赖与运行边界](browser-runtime.md) 显式重装，勿删 npm/Python 包或 `.links` |
 
 ### 不可删除
 
@@ -204,7 +205,6 @@ Error [TurbopackInternalError]: Failed to write app endpoint /page
 | `.cache/fit/`（~60M / 316 个） | `sync.js`、`backfill-*.js` 直接读它作 FIT 缓存，删了要重新鉴权拉取 |
 | `tests/fixtures/activities.db` | CI / e2e 夹具库，删了测试跑不起来 |
 | `mcp-server/dist/` | MCP 进程正在运行的产物 |
-| `~/.cache/ms-playwright`（1.9G） | Playwright 浏览器，删了 e2e 要重新下载 |
 | `.next/`（除 `cache/`、`dev/` 外） | 生产服务正在使用的构建产物 |
 
 > ⚠️ **判定"无效文件"前先校验**：`u1rescue-20260914.tar.gz.part-*`（3.4G）名字像

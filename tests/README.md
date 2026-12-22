@@ -31,8 +31,9 @@ npm run test:unit
 # 运行测试并生成覆盖率报告
 npm run test:coverage
 
-# 运行 E2E 测试
-npm run test:e2e
+# 运行 E2E 测试（本机须先显式安装所需引擎；CI 在临时 runner 安装三引擎）
+npm run e2e:install                     # 只装钉版 Chromium，用于本地冒烟
+npm run test:e2e -- --project=chromium
 
 # 运行 Python 测试
 python -m pytest tests/python/ -v
@@ -72,15 +73,23 @@ npm run test:unit
 
 **运行**:
 ```bash
-# 运行所有 E2E 测试
+# 已回收缓存的宿主机先显式安装（需要网络与用户可写缓存；不会自动发生在 npm run test:e2e 内）
+npm run e2e:install                    # 钉版 Chromium；仅本地 Chromium 冒烟所需
+# 完整四项目本地运行另需 Firefox/WebKit：npx playwright install chromium firefox webkit
+
+# 运行所有已安装引擎对应的 E2E 项目
 npm run test:e2e
 
-# 使用 UI 模式运行
-npm run test:e2e:ui
+# 只跑本地 Chromium 冒烟（推荐清理缓存后的最小验证）
+npm run test:e2e -- --project=chromium
 
-# 运行特定浏览器
-npx playwright test --project=chromium
+# 使用 UI 模式运行（同样先安装对应引擎）
+npm run test:e2e:ui -- --project=chromium
 ```
+
+> 依赖边界：生产服务不启动浏览器；Playwright 只在 `devDependencies`，CI 临时安装三引擎。
+> u2 的浏览器缓存按 cft 的回收记录释放，本地 E2E 是显式按需能力，不要把测试接到生产共享 CDP。
+> 完整说明见 [浏览器依赖与运行边界](../docs/browser-runtime.md)。
 
 ### Python 测试 (pytest)
 

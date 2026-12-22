@@ -24,7 +24,8 @@ cp .env.example .env
 | `npm run test:unit` | Jest 单元测试 |
 | `npm run test:python` | pytest（`tests/python`，Strava/Garmin 脚本的纯函数与转换逻辑） |
 | `npm run test:coverage` | 带覆盖率（含门槛校验） |
-| `npm run test:e2e` | Playwright 端到端（自动构建夹具库 + 隔离产物目录） |
+| `npm run test:e2e` | Playwright 端到端（自动构建夹具库 + 隔离产物目录）；本机须先显式安装所需引擎 |
+| `npm run e2e:install` | 按仓库锁定的 Playwright 版本下载 Chromium（含 Headless Shell/ffmpeg）到用户缓存；u2 回收后本地冒烟前执行，CI 不依赖本机缓存；边界见[浏览器依赖与运行边界](docs/browser-runtime.md) |
 | `npm run test:ci` | 本地一键跑齐 CI quality 作业门禁：`typecheck` → `build:mcp` → `lint` → **pytest** → 测试+覆盖率 → 覆盖率摘要（`scripts/testing/coverage-summary.js`） |
 | `npm run build` | 生产构建。CI/clean checkout 直接可用；u2 生产机因 `app/data` 指向块存储的软链会构建失败，须用 `scripts/deploy-prod.sh`（暂存软链 → 构建 → 恢复 → 重启 → 健康检查，见 `docs/ops.md`） |
 
@@ -34,7 +35,7 @@ cp .env.example .env
 
 - `quality` 作业：`typecheck` → `build:mcp` → `lint` → **pytest** → **测试+覆盖率** →
   **覆盖率摘要** → 上传 artifact → PR 覆盖率评论 → `next build`
-- `e2e` 作业：Playwright（chromium，生产构建 + 夹具库）
+- `e2e` 作业：Playwright 三引擎矩阵（chromium / firefox / webkit，生产构建 + 夹具库，runner 上临时安装）
 
 **本地提交前请至少跑通 `npm run test:ci`**（= CI 的门禁步骤 + 覆盖率门槛 + 摘要生成；
 最后的 `next build` 由 CI 在干净 checkout 上执行，本机 u2 请以 `scripts/deploy-prod.sh`

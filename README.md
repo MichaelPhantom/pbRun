@@ -179,16 +179,15 @@ npm run init:cn             # 首次全量初始化
 
 **A3. 国区 CDP 直连（国区，在线下载）**
 
-直连已登录 garmin.cn 的 Chrome（经 CDP 反向隧道），实时拉取活动列表与 FIT 文件，零额外依赖（Node >= 22 原生 WebSocket）：
+应急直连 u2 本机 **`127.0.0.1:9994`** 的既有 snap Chromium 中已登录 Garmin 页签，实时拉取活动列表与 FIT 文件。它只用 Node >= 22 原生 `fetch`/`WebSocket`，不是 Playwright；旧 sxf `9995` 反向隧道已退役，不再是默认值。
 
 ```bash
-# .env
+# .env（仅手工应急；不用于生产 cron 或 E2E）
 GARMIN_SOURCE=cdp
-GARMIN_CN_CDP=http://127.0.0.1:9995    # cft/garmin 反向隧道: u2:9995 → ZSXF
+GARMIN_CN_CDP=http://127.0.0.1:9994    # 显式覆盖优先于内置默认；端点仍是同一回环地址
 ```
 
-> 会话失效（重定向到 SSO 登录页）时，在 ZSXF 上运行 `cft/garmin/ws_login.py` 重登，或触发 `sync_cn_to_global.sh` 自动重登后重试。
-
+> **生产实际使用上面的 `local`**：cft/garmin 负责 CDP 取数与导出，pbRun 只导入 FIT。应急 `cdp` 仅接受已有 `connect.garmin.cn` / `sso.garmin.cn` 页签，找不到就失败，不会接管其他服务的标签。会话失效时由 cft 每日同步自愈；手工可在 u2 运行 `python3.12 ~/project/cft/garmin/ws_login.py http://127.0.0.1:9994 cn`，不要把 E2E 指向共享浏览器。
 #### 方案 B: Strava 数据源（推荐 Strava 用户）
 
 **Step 1: 创建 Strava OAuth 应用**
@@ -220,9 +219,9 @@ GARMIN_SECRET_STRING="your_garmin_token_here"
 # A2 国区本地目录:
 # GARMIN_SOURCE=local
 # GARMIN_CN_EXPORT_DIR=../cft/garmin/export/fit
-# A3 国区 CDP 直连:
+# A3 国区 CDP 应急直连（日常请用 A2 local）:
 # GARMIN_SOURCE=cdp
-# GARMIN_CN_CDP=http://127.0.0.1:9995
+# GARMIN_CN_CDP=http://127.0.0.1:9994
 
 # 或 Strava 认证（方案 B 使用）
 STRAVA_CLIENT_ID=your_strava_client_id
@@ -255,7 +254,7 @@ node scripts/garmin/sync.js --limit 5
 
 # 指定数据源 / 目录 (CLI 覆盖 .env)
 node scripts/garmin/sync.js --source local --fit-dir /path/to/export/fit
-node scripts/garmin/sync.js --source cdp --cdp http://127.0.0.1:9995
+node scripts/garmin/sync.js --source cdp --cdp http://127.0.0.1:9994
 ```
 
 **Strava 数据源**
@@ -501,6 +500,7 @@ pbRun/
 - [功能接口总览](docs/features.md) - 按功能/接口组织的矩阵、AI 上下文契约与待办
 - [部署指南](docs/deployment.md) - Vercel 部署和 GitHub Actions 配置
 - [运维手册](docs/ops.md) - 服务器部署的服务管理、构建陷阱、磁盘清理与备份
+- [浏览器依赖与运行边界](docs/browser-runtime.md) - 生产无浏览器运行、Garmin 应急 CDP 边界、E2E 按需安装与缓存回收实绩
 - [数据同步说明](docs/data-sync.md) - Garmin 和 Strava 数据同步原理和配置
 - [Strava 集成设计](docs/strava-integration-design.md) - Strava 数据源集成设计方案
 - [API 参考](docs/api-reference.md) - 完整的 API 接口文档
@@ -580,9 +580,12 @@ systemctl --user enable --now pbRun.service
 - basePath: `/pbrun` (next.config.ts); next/link 自动加前缀, 手写 fetch 需手动拼 (见 ListClient/zone 页面)
 - 数据同步: cft/garmin `sync_cn_daily.sh` 直接写 `app/data/activities.db` (SSR 页面 force-dynamic, 同步后即刻可见, 无需 rebuild)
 - DB 不入 git: 超 GitHub 100MB 限制, 本地 gzip 备份 `app/data/.backups/` (14 份)
+- 运行依赖边界: `next start` 不加载 Playwright；浏览器仅 E2E/截图手工工具使用，CI 临时安装，u2 本地缓存已按 [浏览器依赖与运行边界](docs/browser-runtime.md) 回收
 
 ### 更新部署 (改代码后)
 
 ```bash
 cd ~/project/pbRun && git pull && npm ci && npx next build && systemctl --user restart pbRun.service
 ```
+
+`npm ci` 与生产构建**不下载 Playwright 浏览器**；只有显式执行 E2E 安装或测试时才需要引擎缓存。Garmin 日常供数、应急 CDP 与本地 E2E 的边界见 [浏览器依赖与运行边界](docs/browser-runtime.md)。

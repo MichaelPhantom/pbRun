@@ -379,8 +379,7 @@ E2E 采用**自包含**方式：Playwright 的 `webServer` 会
 2. 构建到隔离产物目录 `.next-e2e`（`scripts/testing/e2e-build.sh`，并处理本机 `app/data` 软链）；
 3. 以 `DB_PATH` 指向夹具库、`next start` 起服务（生产产物，非 dev）。
 
-故 CI 无需真实数据库即可运行全部 e2e；本地用 `npm run test:e2e`（四项目：
-chromium / firefox / webkit / Mobile Chrome；CI 矩阵跑 chromium / firefox / webkit）。
+故 CI 无需真实数据库即可运行全部 e2e。Playwright 配置仍有四项目（chromium / firefox / webkit / Mobile Chrome）；CI 矩阵在临时 Ubuntu runner 安装并运行 chromium / firefox / webkit。**本地/生产宿主不再预置浏览器**：u2 的旧浏览器缓存已于 2026-12-22 按 [浏览器依赖与运行边界](browser-runtime.md) 回收；`npm run test:e2e` 不会静默下载，须先显式安装所需引擎。只做本地 Chromium 冒烟用 `npm run e2e:install` 后 `npm run test:e2e -- --project=chromium`；要跑全四项目须另装 Firefox/WebKit，CI 三引擎覆盖保持不变。
 
 > **夹具必须每次重建，不能「存在即复用」**：夹具日期是相对生成日的偏移，
 > 旧实现 `[ -f ... ] || 生成` 让本地夹具一旦生成便永不刷新 —— 跨周/跨月后
@@ -1111,9 +1110,10 @@ expect(distToTimer).toBeLessThanOrEqual(1);              // ±1s 取整误差
 且不得 > 15pt（防门槛长期不更新）。守护只认**新鲜**的覆盖率产物（产物比最新源文件旧则跳过），
 避免拿旧数据误判。
 
-**e2e 本地复现**（2026-10-30 补齐）：本机可以跑 e2e，前提是**浏览器版本与
-`@playwright/test` 对齐**（`npx playwright install chromium`；缓存里旧版本会在
-`browserType.launch` 直接报 Executable doesn't exist），且**不要重复构建**：
+**e2e 本地复现**（2026-10-30 补齐；2026-12-22 更新按需安装边界）：本机仍可跑 e2e，前提是**浏览器版本与
+`@playwright/test` 1.62.0 对齐、已显式安装**（`npm run e2e:install`，需要其他引擎再装；
+缓存缺失/旧版会在 `browserType.launch` 报 Executable doesn't exist）。u2 回收后缓存为空，
+生产 `pbRun.service` 不受影响，也不要把 E2E 指到共享 CDP 9994；先安装再复现，且**不要重复构建**：
 
 ```bash
 node scripts/testing/make-fixture-db.js                       # 夹具库
@@ -1154,6 +1154,7 @@ npx playwright test --project=chromium --workers=1            # 单引擎先定�
     "test:unit": "jest tests/unit",
     "test:coverage": "jest --coverage",
     "test:e2e": "playwright test",
+    "e2e:install": "playwright install chromium",
     "test:ci": "npm run typecheck && npm run build:mcp && npm run lint && npm run test:coverage -- --coverageReporters=text --coverageReporters=json-summary && node scripts/testing/coverage-summary.js"
   }
 }

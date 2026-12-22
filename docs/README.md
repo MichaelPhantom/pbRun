@@ -14,6 +14,7 @@
 
 - **[功能接口总览](features.md)** - 按功能/接口组织的功能矩阵、AI 上下文契约与待办
 - **[运维手册](ops.md)** - 本机生产环境：构建陷阱、磁盘清理、备份与异地副本
+- **[浏览器依赖与运行边界](browser-runtime.md)** - 生产无浏览器依赖、Garmin 应急 CDP 端点与页签隔离、E2E 按需安装、u2 缓存回收实绩
 - **[API 接口文档](api-reference.md)** - 完整的 API 参考
 - **[训练洞察与 AI 教练](insight.md)** - 动态洞察指标与 AI 教练体系
 - **[VDOT 计算说明](vdot-calculation.md)** - 跑力计算原理和使用
@@ -29,6 +30,7 @@
 |------|------|
 | [部署指南](deployment.md) | 如何部署到 Vercel 和配置 GitHub Actions |
 | [运维手册](ops.md) | 服务器部署的服务管理、构建陷阱、磁盘清理与备份 |
+| [浏览器依赖与运行边界](browser-runtime.md) | 生产及 Garmin 采集的浏览器边界、E2E CI/显式安装、缓存回收 |
 | [数据同步说明](data-sync.md) | Garmin 数据同步原理和配置方法 |
 | [常见问题](faq.md) | 常见问题和故障排查 |
 
@@ -222,7 +224,7 @@ node scripts/sync-garmin.js
 node scripts/garmin/sync.js --source local --fit-dir ~/project/cft/garmin/export/fit
 
 # 国区: CDP 直连应急
-node scripts/garmin/sync.js --source cdp --cdp http://127.0.0.1:9995 --all-types
+node scripts/garmin/sync.js --source cdp --cdp http://127.0.0.1:9994 --all-types
 ```
 
 > 同步按 `activity_id` 去重，**没有** `--force` 重解析开关；要重新解析已有活动需先删库行或直接跑 `npm run init:data`。

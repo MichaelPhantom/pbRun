@@ -78,11 +78,11 @@ node scripts/garmin/wellness-cdp.js --days 7 --dry-run --json
 | 回看窗口 | **14 天**（`WELLNESS_DAYS` 可覆盖） | Garmin 会回填/修正最近几天，只采当天会留下永久空洞 |
 | 失败处理 | **非致命**：WARN + 企微告警，`rc` 不变 | 活动是主数据，不能因为健康通道挂了就触发整轮自愈重跑 |
 | 新鲜度自检 | 采集后查 `MAX(calendar_date)`，**滞后 ≥3 天告警** | 「表非空但过期」是最难发现的失真 |
-| CDP 端点 | 复用阶段 0.5 解析出的 `$CDP`（主 9994 / 备 9995） | 与活动导出走同一条已校验的通道 |
+| CDP 端点 | 复用阶段 0.5 解析出的 `$CDP`（现役默认仅 u2 本机 9994；退役 9995 不参与默认候选） | 与活动导出走同一条已校验的通道 |
 
 ### 本机（u2）实际生效的渠道
 
-生产库（`app/data/activities.db`，388 条 / 2025-11-05 ~ 2026-12-16）当前**只由 Garmin 国区 `local` 源写入**，链路是 cft/garmin 的 `sync_cn_daily.sh`：
+生产库（`app/data/activities.db`）当前**只由 Garmin 国区 `local` 源写入**，链路是 cft/garmin 的 `sync_cn_daily.sh`：
 
 ```
 cron (30 8,13,22 * * *)
@@ -112,18 +112,21 @@ Strava / `api` / `cdp` 三个渠道在本机**未启用**：`api` 缺国际区 t
 └── state.json              # 断点状态 (done_ids + latest_start)
 ```
 
-`cn_export.py` 通过 ZSXF 上已登录 garmin.cn 的 Chrome CDP，在浏览器上下文内 fetch `gc-api`（带 CSRF + cookie），绕过 Cloudflare 与 CSRF 校验。pbRun 直接复用其导出产物，职责分离：**导出归 cft/garmin，分析归 pbRun**。
+`cn_export.py` 通过 u2 本机 snap Chromium 的 CDP（现役 `127.0.0.1:9994`，已登录 garmin.cn 的既有页签）在浏览器上下文内 fetch `gc-api`（带 CSRF + cookie）。pbRun 的 `local` 导入直接复用其 FIT/元数据产物，不驱动浏览器；职责分离：**导出归 cft/garmin，分析归 pbRun**。
 
 #### 国区 CDP 直连 (`cdp`)
 
-零依赖 Node CDP 客户端（Node >= 22 原生 `fetch` + `WebSocket`），直连已登录 garmin.cn 的 Chrome，实时拉取活动列表与下载 FIT。拓扑：
+零 Playwright 依赖的 Node CDP 客户端（Node >= 22 原生 `fetch` + `WebSocket`），用于**手工应急**拉活动列表与下载 FIT；生产 cron 不走它。默认端点已统一为 u2 本机 `http://127.0.0.1:9994`（`--cdp` > `GARMIN_CN_CDP` > 默认），旧 sxf `9995` 隧道已退役，不再作为默认/备用。
 
 ```
-u2 (127.0.0.1:9995) ──反向隧道──► ZSXF (192.168.196.99:13923)
-                                    └─ Chrome 已登录 garmin.cn
+u2 本机 pbRun (应急手工) ──127.0.0.1:9994──► 共享 snap Chromium
+                                               └─ 已有 connect.garmin.cn / sso.garmin.cn 页签
 ```
 
-会话失效（重定向到 `sso.garmin.cn`）时，脚本会明确提示，需在 ZSXF 上运行 `cft/garmin/ws_login.py` 重登。
+- 它复用共享浏览器中已登录的 Garmin 既有页签（按 URL hostname 精确白名单、业务页优先）；找不到 Garmin 页签就明确失败，**不再回退到第一个任意 page**，不接管其他服务页签，也不创建/关闭浏览器。
+- 应急路径仍可能导航 Garmin SSO 页回流，隔离级别不等同于 imicom 原生客户端的独立 `browserContext`，**不得用于生产定时任务，更不能用于 E2E**。
+- 会话失效（重定向到 `sso.garmin.cn`）时脚本会明确提示；在 u2 可运行 `python3.12 ~/project/cft/garmin/ws_login.py http://127.0.0.1:9994 cn` 手工重登，或由 cft 每日同步的既有自愈处理。健康数据 `wellness-cdp.js` 的只读通道仍由生产阶段复用该本机 CDP。
+- 生产运行时不需要 Playwright 浏览器缓存，本地 E2E 由 CI 或显式安装引擎执行；完整边界与回收数据见 [浏览器依赖与运行边界](browser-runtime.md)。
 
 ### FIT 文件格式
 
