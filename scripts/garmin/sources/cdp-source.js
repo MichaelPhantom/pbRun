@@ -1,12 +1,16 @@
 /**
  * CDP 数据源 — 直连国区 Garmin 浏览器 (Chrome DevTools Protocol), 零依赖。
  *
- * 拓扑: u2 上 `http://127.0.0.1:9995` 反向隧道 → ZSXF (192.168.196.99) 已登录
- * garmin.cn 的 Chrome。本模块在已登录 tab 内用浏览器上下文 fetch 调 gc-api,
- * 复用同源 cookie/指纹/CSRF, 可绕过 Cloudflare 与 CSRF 校验。
+ * 拓扑 (2026-12-22): u2 本机 `http://127.0.0.1:9994` snap Chromium 中已登录
+ * garmin.cn 的既有页签。本模块在**该 Garmin 业务页签**内用浏览器上下文 fetch
+ * gc-api, 复用同源 cookie/指纹/CSRF。旧的 sxf 9995 反向隧道已退役, 不再是默认/备用。
+ *
+ * 安全边界: 这是与其他管线共享的 Chromium, 只允许连接 connect.garmin.cn /
+ * sso.garmin.cn 页签; 找不到就失败, 绝不回退到任意 page 或默认上下文。
+ * 不创建/关闭浏览器或页签。日常生产由 cft/garmin 导出 + local 导入, 本源仅应急。
  *
  * 实现: Node >= 22 原生 fetch + WebSocket (undici), 无需 npm 依赖。
- * 协议细节与 cft/garmin/cdp_client.py 保持等价:
+ * 协议细节与 cft/cdp/cdp_client.py 的页面内 fetch 约定对齐:
  *   - 列表: /gc-api/activitylist-service/activities/search/activities
  *   - 下载: /gc-api/download-service/files/activity/{id}
  *   - 头:  NK: NT, Connect-Csrf-Token: <meta[name=csrf-token]>
@@ -16,6 +20,19 @@
 const { normalizeFitBuffer, normalizeActivityMeta } = require('./base');
 
 const BASE = 'https://connect.garmin.cn';
+const DEFAULT_CDP_URL = 'http://127.0.0.1:9994';
+const GARMIN_PAGE_HOSTS = new Set(['connect.garmin.cn', 'sso.garmin.cn']);
+
+/** 仅认精确的 Garmin 国区业务/SSO 主机; 防子串、伪造域名、非 page 目标串台。 */
+function isGarminPage(tab) {
+  if (!tab || tab.type !== 'page' || typeof tab.url !== 'string') return false;
+  try {
+    const url = new URL(tab.url);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && GARMIN_PAGE_HOSTS.has(url.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 const LIST_API = '/gc-api/activitylist-service/activities/search/activities';
 const DOWNLOAD_API = '/gc-api/download-service/files/activity/';
 
@@ -48,22 +65,23 @@ function isSessionFailStatus(status) {
 class CDPClient {
   constructor(cdpUrl, tabMatch = 'garmin', home = null) {
     this.cdpUrl = cdpUrl;
-    this.tabMatch = tabMatch;
+    this.tabMatch = tabMatch; // 保留构造签名兼容; 实际选择只认 isGarminPage 的主机白名单
     this.home = home;
     this.ws = null;
     this.mid = 0;
     this.pending = new Map();
   }
 
-  /** 列出所有 tab, 选择匹配的业务页 (garmin > 任意 page) */
+  /** 只选择 Garmin 业务页 (connect 优先于 sso); 没有就 fail-closed。 */
   async _pickTab() {
     const res = await fetch(`${this.cdpUrl}/json`, { signal: AbortSignal.timeout(8000) });
+    if (res.ok === false) throw new Error(`CDP ${this.cdpUrl} /json HTTP ${res.status}`);
     const tabs = await res.json();
-    const pages = tabs.filter((t) => t.type === 'page');
-    let tab = pages.find((t) => t.url.includes(this.tabMatch));
-    if (!tab) tab = pages.find((t) => /connect\.garmin/.test(t.url));
-    if (!tab) tab = pages[0];
-    if (!tab) throw new Error(`CDP ${this.cdpUrl} 无可用 page tab`);
+    const pages = Array.isArray(tabs) ? tabs.filter(isGarminPage) : [];
+    const tab = pages.find((t) => new URL(t.url).hostname.toLowerCase() === 'connect.garmin.cn') || pages[0];
+    if (!tab) {
+      throw new Error(`CDP ${this.cdpUrl} 无 Garmin 页签 (只允许 connect.garmin.cn / sso.garmin.cn, 不接管其他服务标签)`);
+    }
     return tab;
   }
 
@@ -178,7 +196,7 @@ class CdpSource {
   constructor(options = {}) {
     this.name = 'cdp';
     this.label = '国区 CDP';
-    this.cdpUrl = options.cdpUrl || process.env.GARMIN_CN_CDP || 'http://127.0.0.1:9995';
+    this.cdpUrl = options.cdpUrl || process.env.GARMIN_CN_CDP || DEFAULT_CDP_URL;
     this.batchSize = options.batchSize || 50;
     this.pauseMs = (options.pauseMs ?? 1500) + Math.random() * 500;
     this.timeoutMs = options.timeoutMs || 120000;
@@ -192,12 +210,12 @@ class CdpSource {
       // 导航后若被重定向到 SSO 登录页, 说明国区会话过期
       const loc = await this.client.evalAsync('window.location.href');
       if (loc && /sso\.garmin/.test(loc)) {
-        console.error('\n⚠ 国区会话已过期 (重定向到 SSO 登录页)。\n  请在 ZSXF 上运行 cft/garmin/ws_login.py 重登, 或触发 sync_cn_to_global.sh 自动重登后重试。\n');
+        console.error('\n⚠ 国区会话已过期 (重定向到 SSO 登录页)。\n  请在 u2 运行 cft/garmin/ws_login.py http://127.0.0.1:9994 cn 重登, 或由每日同步的会话自愈处理。\n');
         return false;
       }
       const r = await this.client.fetchJson(BASE + LIST_API, { start: 0, limit: 1 });
       if (r.nonJson) {
-        console.error('\n⚠ 国区接口返回非 JSON (疑似登录/拦截页), 会话可能已过期。\n  请在 ZSXF 上运行 cft/garmin/ws_login.py 重登后再试。\n');
+        console.error('\n⚠ 国区接口返回非 JSON (疑似登录/拦截页), 会话可能已过期。\n  请在 u2 运行 cft/garmin/ws_login.py http://127.0.0.1:9994 cn 重登后再试。\n');
         return false;
       }
       return r.ok;
@@ -278,4 +296,4 @@ class SESSION_FAIL_ERROR extends Error {
   }
 }
 
-module.exports = { CdpSource, CDPClient, SESSION_FAIL_ERROR };
+module.exports = { CdpSource, CDPClient, SESSION_FAIL_ERROR, DEFAULT_CDP_URL, isGarminPage };

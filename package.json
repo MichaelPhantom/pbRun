@@ -32,6 +32,7 @@
     "test:watch": "jest --watch",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
+    "e2e:install": "playwright install chromium",
     "backfill:temp": "node scripts/garmin/backfill-record-temperature.js",
     "backfill:routes": "node scripts/garmin/backfill-route-signatures.js",
     "backfill:hr-zones": "node scripts/garmin/backfill-hr-zones.js",

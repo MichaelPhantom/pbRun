@@ -6,12 +6,12 @@
 #   ./sync-cn.sh --full       # 全量
 #   ./sync-cn.sh --cdp        # 跳过 cn_export, 用 pbRun CDP 源直连
 #
-# 依赖: cft/garmin 管线 (cn_export.py + cdp_client.py), 国区 CDP 隧道 (u2:9995)
+# 依赖: cft/garmin 导出管线 (cn_export.py) + u2 本机已登录 Garmin 的 CDP (127.0.0.1:9994)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CFT_GARMIN="${CFT_GARMIN:-$(dirname "$(dirname "$SCRIPT_DIR")")/cft/garmin}"
-CDP_URL="${GARMIN_CN_CDP:-http://127.0.0.1:9995}"
+CDP_URL="${GARMIN_CN_CDP:-http://127.0.0.1:9994}"
 FIT_DIR="$CFT_GARMIN/export/fit"
 
 # 颜色
@@ -32,7 +32,7 @@ log "║   pbRun 国区增量同步                           ║" "$G"
 log "╚═══════════════════════════════════════════════╝" "$G"
 
 if [ "$USE_CDP" = true ]; then
-  # CDP 直连模式: pbRun 直接从国区浏览器下载
+  # 应急 CDP 直连: 只复用已有 Garmin 页签; 无匹配页签则失败, 不接管共享浏览器其他标签。
   log "CDP 直连模式: pbRun → $CDP_URL" "$C"
   cd "$SCRIPT_DIR/../.."
   exec node scripts/garmin/sync.js --source cdp --cdp "$CDP_URL" --all-types

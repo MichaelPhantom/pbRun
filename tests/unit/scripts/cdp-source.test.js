@@ -11,7 +11,7 @@
  * - CdpSource.checkAuth 四态 (通过 / SSO 重定向 / 非 JSON / 异常)
  * - CdpSource.listActivities 分页与 SESSION_FAIL 语义; downloadFit 防御与降级
  */
-const { CdpSource, CDPClient, SESSION_FAIL_ERROR } = require('../../../scripts/garmin/sources/cdp-source');
+const { CdpSource, CDPClient, SESSION_FAIL_ERROR, DEFAULT_CDP_URL, isGarminPage } = require('../../../scripts/garmin/sources/cdp-source');
 
 /** 假 WebSocket: 记录 send, 按脚本回包, 可手动触发 open/close/error */
 class FakeWebSocket {
@@ -71,23 +71,76 @@ afterEach(() => {
 
 const tabs = (arr) => ({ ok: true, json: async () => arr });
 
-describe('CDPClient._pickTab', () => {
-  test('优先 tabMatch, 其次 connect.garmin, 最后首个 page', async () => {
+describe('CDPClient._pickTab (共享浏览器 fail-closed)', () => {
+  test('只选 Garmin: connect 业务页优先于 sso 与任意其他页', async () => {
+    const c = new CDPClient('http://cdp', 'garmin');
+    fetchMock.mockResolvedValueOnce(
+      tabs([
+        { type: 'page', url: 'https://other.example/?next=garmin.cn' },
+        { type: 'other', url: 'https://connect.garmin.cn/ignored' },
+        { type: 'page', url: 'https://sso.garmin.cn/sso/login' },
+        { type: 'page', url: 'https://connect.garmin.cn/modern/home' },
+      ]),
+    );
+    await expect(c._pickTab()).resolves.toMatchObject({ url: 'https://connect.garmin.cn/modern/home' });
+  });
+
+  test('仅 SSO 页可选 (仍限 Garmin 主机)', async () => {
     const c = new CDPClient('http://cdp', 'garmin');
     fetchMock.mockResolvedValueOnce(
       tabs([
         { type: 'page', url: 'https://other.example/p' },
-        { type: 'page', url: 'https://connect.garmin.cn/modern/home' },
-        { type: 'other', url: 'https://connect.garmin.cn/ignored' },
+        { type: 'page', url: 'https://sso.garmin.cn/sso/login' },
       ]),
     );
-    await expect(c._pickTab()).resolves.toMatchObject({ url: expect.stringContaining('connect.garmin') });
+    await expect(c._pickTab()).resolves.toMatchObject({ url: 'https://sso.garmin.cn/sso/login' });
   });
 
-  test('无 page tab → 抛错', async () => {
+  test('共享浏览器无 Garmin 页签 → 拒绝接管其他服务页或 about:blank', async () => {
     const c = new CDPClient('http://cdp', 'garmin');
-    fetchMock.mockResolvedValueOnce(tabs([{ type: 'other', url: 'x' }]));
-    await expect(c._pickTab()).rejects.toThrow(/无可用 page tab/);
+    fetchMock.mockResolvedValueOnce(
+      tabs([
+        { type: 'page', url: 'https://i.mi.com/?garmin' },
+        { type: 'page', url: 'https://other.example/p' },
+        { type: 'page', url: 'about:blank' },
+        { type: 'service_worker', url: 'https://connect.garmin.cn/sw.js' },
+      ]),
+    );
+    await expect(c._pickTab()).rejects.toThrow(/无 Garmin 页签.*不接管其他服务标签/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('串台防伪: 子串/query/仿冒后缀/畸形 URL 均不匹配', async () => {
+    const c = new CDPClient('http://cdp', 'garmin');
+    fetchMock.mockResolvedValueOnce(
+      tabs([
+        { type: 'page', url: 'https://connect.garmin.cn.evil.example/' },
+        { type: 'page', url: 'https://notgarmin.cn/?q=connect.garmin.cn' },
+        { type: 'page', url: 'https://connect.garmin.cn@evil.example/' },
+        { type: 'page', url: 'not a url garmin' },
+        { type: 'page', url: null },
+      ]),
+    );
+    await expect(c._pickTab()).rejects.toThrow(/无 Garmin 页签/);
+  });
+
+  test('/json HTTP 错误 → fail-closed, 不尝试解析页签', async () => {
+    const c = new CDPClient('http://cdp', 'garmin');
+    const json = jest.fn();
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json });
+    await expect(c._pickTab()).rejects.toThrow(/HTTP 503/);
+    expect(json).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['https://connect.garmin.cn/app/home', true],
+    ['https://sso.garmin.cn/sso/login', true],
+    ['https://connect.garmin.cn.evil.example/', false],
+    ['https://evil.example/?next=connect.garmin.cn', false],
+    ['about:blank', false],
+  ])('isGarminPage(%s) = %s', (url, want) => {
+    expect(isGarminPage({ type: 'page', url })).toBe(want);
+    expect(isGarminPage({ type: 'iframe', url })).toBe(false);
   });
 });
 
@@ -98,7 +151,8 @@ describe('CDPClient.ensureReady', () => {
       // 该路径含硬编码 6s 会话恢复等待; 不用假计时器 (await 链与计时器交互易挂),
       // 直接放真实等待并放宽本用例超时。
       const c = new CDPClient('http://cdp', 'garmin', 'https://connect.garmin.cn/app/home');
-      fetchMock.mockResolvedValueOnce(tabs([{ type: 'page', url: 'about:blank' }]));
+      // 只有同一 Garmin 站群的 SSO 页才允许导航回流; 其他服务页在 _pickTab 即被拒绝。
+      fetchMock.mockResolvedValueOnce(tabs([{ type: 'page', url: 'https://sso.garmin.cn/sso/login' }]));
       await c.ensureReady();
       const ws = FakeWebSocket.instances[0];
       expect(ws.sent.some((m) => m.method === 'Page.navigate')).toBe(true);
@@ -224,6 +278,27 @@ describe('CDPClient.download / close', () => {
     c.close();
     expect(ws.closed).toBe(true);
     expect(() => c.close()).not.toThrow();
+  });
+});
+
+describe('CdpSource 端点选择', () => {
+  const original = process.env.GARMIN_CN_CDP;
+  afterEach(() => {
+    if (original === undefined) delete process.env.GARMIN_CN_CDP;
+    else process.env.GARMIN_CN_CDP = original;
+  });
+
+  test('未配置 → u2 本机现役 9994 (不再默认已退役的 sxf 9995)', () => {
+    delete process.env.GARMIN_CN_CDP;
+    expect(DEFAULT_CDP_URL).toBe('http://127.0.0.1:9994');
+    expect(new CdpSource().cdpUrl).toBe('http://127.0.0.1:9994');
+    expect(new CdpSource({}).cdpUrl).not.toContain('9995');
+  });
+
+  test('显式环境变量或构造参数覆盖默认 (参数优先)', () => {
+    process.env.GARMIN_CN_CDP = 'http://127.0.0.1:19994';
+    expect(new CdpSource().cdpUrl).toBe('http://127.0.0.1:19994');
+    expect(new CdpSource({ cdpUrl: 'http://127.0.0.1:19996' }).cdpUrl).toBe('http://127.0.0.1:19996');
   });
 });
 

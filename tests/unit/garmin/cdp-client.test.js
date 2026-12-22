@@ -57,12 +57,12 @@ describe('CDPClient._pickTab', () => {
       { type: 'page', url: 'https://example.com', webSocketDebuggerUrl: 'ws://a' },
       { type: 'page', url: 'https://connect.garmin.cn/app/home', webSocketDebuggerUrl: 'ws://b' },
     ]);
-    const c = new CDPClient('http://127.0.0.1:9995', 'garmin');
+    const c = new CDPClient('http://127.0.0.1:9994', 'garmin');
     const tab = await c._pickTab();
     expect(tab.webSocketDebuggerUrl).toBe('ws://b');
   });
 
-  test('无匹配则回退 connect.garmin, 再回退首个 page', async () => {
+  test('忽略无关页, 选 Garmin 业务页 (绝不回退到首个其他 page)', async () => {
     mockFetchTabs([
       { type: 'page', url: 'https://other.com', webSocketDebuggerUrl: 'ws://x' },
       { type: 'page', url: 'https://connect.garmin.cn/other', webSocketDebuggerUrl: 'ws://g' },
@@ -71,10 +71,10 @@ describe('CDPClient._pickTab', () => {
     expect((await c._pickTab()).webSocketDebuggerUrl).toBe('ws://g');
   });
 
-  test('无 page tab → 抛错', async () => {
-    mockFetchTabs([{ type: 'service_worker', url: 'x' }]);
+  test('只有非 Garmin 目标 → fail-closed, 不接管其他服务', async () => {
+    mockFetchTabs([{ type: 'page', url: 'https://other.com', webSocketDebuggerUrl: 'ws://x' }, { type: 'service_worker', url: 'x' }]);
     const c = new CDPClient('http://x', 'garmin');
-    await expect(c._pickTab()).rejects.toThrow(/无可用 page tab/);
+    await expect(c._pickTab()).rejects.toThrow(/无 Garmin 页签/);
   });
 });
 

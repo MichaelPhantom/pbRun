@@ -174,7 +174,7 @@ describe('runSync', () => {
   test('成功 → 透传选项并返回结果', async () => {
     process.env.GARMIN_SOURCE = 'cdp';
     process.env.GARMIN_CN_EXPORT_DIR = '/export';
-    process.env.GARMIN_CN_CDP = 'http://127.0.0.1:9995';
+    process.env.GARMIN_CN_CDP = 'http://127.0.0.1:9994';
 
     const result = await init.runSync();
 
@@ -182,7 +182,7 @@ describe('runSync', () => {
     expect(GarminSync).toHaveBeenCalledWith({
       source: 'cdp',
       fitDir: '/export',
-      cdpUrl: 'http://127.0.0.1:9995',
+      cdpUrl: 'http://127.0.0.1:9994',
       onlyRunning: true,
       withLaps: true,
     });
@@ -240,13 +240,13 @@ describe('showNextSteps', () => {
 describe('main 参数透传与退出码', () => {
   test('--source/--fit-dir/--cdp 写入环境变量; 确认后走完整流程并 exit(0)', async () => {
     mockRl.question.mockImplementation((_q, cb) => cb('y'));
-    setArgs(['--source', 'cdp', '--fit-dir', '/exp', '--cdp', 'http://127.0.0.1:9995']);
+    setArgs(['--source', 'cdp', '--fit-dir', '/exp', '--cdp', 'http://127.0.0.1:9994']);
 
     await expect(init.main()).rejects.toThrow('__EXIT__');
 
     expect(process.env.GARMIN_SOURCE).toBe('cdp');
     expect(process.env.GARMIN_CN_EXPORT_DIR).toBe('/exp');
-    expect(process.env.GARMIN_CN_CDP).toBe('http://127.0.0.1:9995');
+    expect(process.env.GARMIN_CN_CDP).toBe('http://127.0.0.1:9994');
     expect(syncAll).toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(0);
     expect(out()).toMatch(/准备开始数据同步/);

@@ -544,7 +544,7 @@ async function main() {
     options.fitDir = args[fitDirIndex + 1];
   }
 
-  // CDP 数据源: --cdp <url> (默认 http://127.0.0.1:9995)
+  // CDP 数据源: --cdp <url> (默认 u2 本机 http://127.0.0.1:9994; 优先级 --cdp > GARMIN_CN_CDP > 默认)
   const cdpIndex = args.indexOf('--cdp');
   if (cdpIndex !== -1 && args[cdpIndex + 1]) {
     options.cdpUrl = args[cdpIndex + 1];

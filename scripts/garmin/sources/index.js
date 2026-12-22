@@ -4,7 +4,7 @@
  * 用法:
  *   createSource('api')                 # 国际区 OAuth API (默认)
  *   createSource('local', {fitDir})     # 本地导出目录 (cft/garmin/export)
- *   createSource('cdp')                 # 国区 CDP 直连 (默认 http://127.0.0.1:9995)
+ *   createSource('cdp')                 # 国区 CDP 应急直连 (默认 u2 本机 http://127.0.0.1:9994)
  *   createSource()                      # 自动: 有 token→api; 有导出目录→local; 否则 cdp 探测
  */
 
